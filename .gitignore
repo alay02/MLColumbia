@@ -1,0 +1,13 @@
+# Raw market data: large, and should not go in a public repo
+intraday/
+
+# Course and team PDFs (kept local)
+*.pdf
+
+# Python / OS clutter
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
