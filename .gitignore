@@ -11,3 +11,7 @@ __pycache__/
 venv/
 .ipynb_checkpoints/
 .DS_Store
+
+# Downloaded data files (base table lives in a GitHub release)
+data/*.csv.gz
+data/*.parquet
