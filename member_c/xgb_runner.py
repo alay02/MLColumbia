@@ -9,6 +9,7 @@ Handles, for one fold and one horizon:
     model, row = search_fit(cfg, mats, setup="pooled", fold="1", H=15)
 """
 
+import functools
 import os
 import platform
 import subprocess
@@ -25,6 +26,7 @@ from member_c.xgb_protocol import (FIXED_PARAMS, LOG_COLUMNS, PROTOCOL_VERSION, 
                                    inner_holdout_days, search_params)
 
 
+@functools.lru_cache(maxsize=1)
 def machine_name():
     """Short description of the machine, for the run log."""
     try:

@@ -1,6 +1,6 @@
 # XGBoost Tuning Protocol
 
-**Owner:** Member C · **Version:** 0.2 (budget confirmed at 40; default parameters still provisional) · **Code:** `member_c/xgb_protocol.py`
+**Owner:** Member C · **Version:** 0.3 (budget confirmed at 40; stricter per-asset rule; default parameters still provisional) · **Code:** `member_c/xgb_protocol.py`
 
 Every XGBoost model in the project follows this protocol, so that differences between results come from the
 model setup or the features, not from how hard someone tuned. The default parameters are provisional until
@@ -76,14 +76,22 @@ The fold's validation month is **never** used to pick hyperparameter values or t
 3. **Check:** at H = 15, run the full 40-configuration search per asset for four representative assets:
    TSLA (liquid, full history), ASML (mid liquidity, 87 % of minutes traded), USX (thin), COIN (short history, folds 3–4 only).
    TGP is thinner still, but Brant's base table leaves it only 2,916 valid 15-minute targets in total, too few for per-fold per-asset tuning.
-4. If asset-specific tuning beats the borrowed pooled settings on validation RMSE by more than **twice the seed noise** (section 6)
-   for at least 2 of the 4 assets, tune every per-asset model separately. Otherwise keep the borrowed settings.
+4. **Decision rule.** For each check asset, compare its mean validation RMSE over the folds where it has data, with own tuning vs
+   borrowed settings. Own tuning *wins* for that asset only if its gain is larger than **both**:
+   - twice **that asset's own seed noise** (section 6), and
+   - **1 % of the borrowed RMSE**.
+
+   If own tuning wins for at least 2 of the 4 assets, tune every per-asset model separately. Otherwise keep the borrowed settings.
 
 ### 6. Seeds and repeatability
 
 - Configuration sampler seed: 4500. Model seed (`random_state`): 42.
-- **Seed-noise check:** refit the chosen pooled model at H = 15, fold 4, with seeds 42, 43, 44. The standard deviation of validation RMSE
-  across the three is the seed noise. Differences between models smaller than about twice the seed noise are reported as "no clear difference".
+- **Seed-noise check, pooled:** refit the chosen pooled model at H = 15, fold 4, with seeds 42, 43, 44. The standard deviation of
+  validation RMSE across the three is the pooled seed noise. Differences between pooled models smaller than about twice that are reported
+  as "no clear difference".
+- **Seed-noise check, per asset:** for each of the four check assets, refit its borrowed-settings model with the same three seeds on the
+  last fold where it has data. Per-asset models train on far less data, so their seed noise is larger, and the per-asset rule (section 5)
+  uses each asset's own value.
 - Record the versions of xgboost, pandas and numpy, the machine and `n_jobs`.
 
 ### 7. What to log (one row per fit)
@@ -156,6 +164,13 @@ Searching three knobs that do the same job wastes budget.
 **Tune on the pooled model, then check per asset.** The pooled model has 17 times the data, so its search is far less noisy.
 Searching 17 assets separately would cost 17 times more and overfit the small holdouts of thin assets. The four check assets cover the
 ways an asset can differ (liquid, mid, thin, short history), so if borrowed settings work for them they very likely work for the rest.
+
+**Why the per-asset rule has two thresholds (tightened in v0.3).** The first version compared gains with twice the *pooled* model's seed
+noise. A test run showed why that is too lenient: the pooled model trains on hundreds of thousands of rows, so its seed noise is tiny
+(a standard deviation of about 0.0004 in RMSE), and own tuning "won" for two stocks with gains under 1 %. Per-asset models are much
+noisier, and an own search also picks the best of 40 tries on a small holdout, which flatters it. So the gain must now beat that asset's
+own seed noise, and it must also be large enough to matter in practice (1 %). Tuning 17 models separately costs 17 searches; it should
+only be adopted when it clearly pays off.
 
 **Fold-1 defaults for B and E.** B and E use one parameter set in every fold. If it were tuned on later data, it would already have
 "seen" the validation months of earlier folds. Fold 1 ends in February, before every validation month.

@@ -15,3 +15,6 @@ venv/
 # Downloaded data files (base table lives in a GitHub release)
 data/*.csv.gz
 data/*.parquet
+
+# Pipeline run outputs (dev and smoke runs); final prediction files go to preds/
+member_c/results/runs/

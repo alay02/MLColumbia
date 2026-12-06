@@ -16,6 +16,9 @@ reading it first. Give your assistant this file. Everything below was run and ch
 | `member_c/xgb_runner.py` | Inner-holdout matrices (time-of-day profile fitted on the right rows), timed and logged search fits | Ben, Brant, anyone running the XGBoost search |
 | `member_c/standin_folds.py` | Temporary fold splitter with the `(fold, train_mask, val_mask)` interface. Replace with Ben's for reported results | Until Ben's splitter arrives |
 | `member_c/time_pooled_fit.py`, `member_c/results/timing_pooled_H15.csv` | The timing run that set the search budget, and its per-fit log | Reference |
+| `member_c/pipeline.py` | Alay's tasks 4–5 in one resumable command: pooled search, per-asset models, four-stock check, seed-noise check, summary | Ben (same pattern for `pooled_id_norm`), anyone reading Alay's results |
+| `member_c/predictions.py` | Writes prediction files in Haocheng's format (stand-in until `pred_io.py` is shared) | Anyone writing predictions |
+| `member_c/standin_baseline.py` | Past-H realized volatility baseline used only in run summaries (stand-in for Ricky's) | Reference |
 
 ---
 
@@ -180,7 +183,7 @@ Rules that every XGBoost run must follow:
 - Pick hyperparameters and tree counts on the inner holdout, **never** on the fold's validation month.
 - Refit on the whole training part with the chosen tree count, then predict the validation month.
 - Use `sample_configs()` unchanged. **The budget is 40 configurations for every setup** (confirmed by the timing run: about 3 h per horizon for the pooled search with ~80 features on a 10-core laptop).
-- Defaults are **provisional** (protocol v0.2). Final defaults come from the pooled search on fold 1 at H = 15.
+- Defaults are **provisional** (protocol v0.3). Final defaults come from the pooled search on fold 1 at H = 15.
 
 ---
 
@@ -240,6 +243,25 @@ preds = pd.DataFrame({
 In the test (TSLA + NVDA, 2 configurations), each search fit took about 1 s and early-stopped at 113–135 trees.
 
 ---
+
+## 6b. The pipeline for tasks 4–5 (`member_c/pipeline.py`)
+
+```bash
+uv run python -m member_c.pipeline --smoke
+```
+
+```bash
+uv run python -m member_c.pipeline --H 15
+```
+
+- `--smoke` is a 2–3 minute check (2 configurations, folds 1 and 3, TSLA and COIN). The full run does all steps with the 40 configurations.
+- **Steps** (`--steps`): `pooled` (search + refit per fold), `per_asset` (17 stocks, borrowed pooled settings, own tree count), `check` (full search for TSLA, ASML, USX, COIN), `seeds` (seed noise of the pooled model and of each check stock), `summary`.
+- **Per-asset tuning rule (protocol v0.3):** own tuning wins for a stock only if it beats the borrowed settings by more than both 2 × that stock's seed noise and 1 % of the borrowed RMSE; per-asset tuning is adopted only if it wins for at least 2 of the 4 stocks.
+- **Resumable:** every fit is appended to `run_log.csv` as it finishes, so rerunning the same command skips finished work. Adding configurations later fits only the new ones.
+- **Outputs:** `member_c/results/runs/<run-name>/H<H>/` (git-ignored): `run_log.csv`, `summary.md`, `candidate_defaults.json`, prediction files in `preds/`. `--publish` also writes them to the shared `preds/` folder; it is refused for smoke runs or reduced budgets. July (`test`) is refused.
+- **Per-stock minimum data:** a stock gets its own model in a fold only with at least 10 training days and 2,000 training rows with a valid target (both proposals, until team decision 3). Skips are logged with the reason.
+- **Placeholders to swap:** `FOLD_SPLITTER` (Ben's splitter), `FEATURE_SETS` / `add_features` (other feature groups), `standin_baseline` (Ricky's baseline and metrics), `predictions.save_predictions` (Haocheng's `pred_io`).
+- **Do not read model quality from activity-only runs.** On their own, activity features score worse than the past-volatility baseline (R² ≈ −0.4) because they contain no volatility history. Adding only past 15-minute volatility as a feature lifts R² to +0.22. The full feature set is needed for real results.
 
 ## 7. Rules for AI assistants working in this repo
 

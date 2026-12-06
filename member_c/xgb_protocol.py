@@ -1,4 +1,4 @@
-"""Shared XGBoost tuning protocol (Member C), version 0.2: budget confirmed at 40, defaults provisional.
+"""Shared XGBoost tuning protocol (Member C), version 0.3: budget 40, stricter per-asset rule, defaults provisional.
 
 Every XGBoost model in the project imports its settings from here so results are comparable.
 See member_c/tuning_protocol.md for the rules and the reasoning behind each choice.
@@ -26,12 +26,17 @@ import math
 import os
 import random
 
-PROTOCOL_VERSION = "0.2-provisional-defaults"
+PROTOCOL_VERSION = "0.3-provisional-defaults"
 
 # Seeds
 SEARCH_SEED = 4500            # draws the 40 configurations; same list for everyone
 MODEL_SEED = 42               # XGBoost random_state
 SEED_CHECK_SEEDS = (42, 43, 44)
+
+# Per-asset tuning is adopted only if own tuning beats borrowed settings by more than BOTH
+# 2 x that asset's seed noise and this share of the borrowed RMSE, for at least 2 of the 4 check assets.
+PER_ASSET_MIN_RELATIVE_GAIN = 0.01
+PER_ASSET_MIN_WINS = 2
 
 # Budget and early stopping
 N_CONFIGS = 40  # confirmed by the timing run (member_c/results/timing_pooled_H15.csv)
