@@ -1,6 +1,6 @@
 # XGBoost Tuning Protocol
 
-**Owner:** Member C · **Version:** 0.1 (provisional) · **Code:** `member_c/xgb_protocol.py`
+**Owner:** Member C · **Version:** 0.2 (budget confirmed at 40; default parameters still provisional) · **Code:** `member_c/xgb_protocol.py`
 
 Every XGBoost model in the project follows this protocol, so that differences between results come from the
 model setup or the features, not from how hard someone tuned. The default parameters are provisional until
@@ -65,7 +65,9 @@ The fold's validation month is **never** used to pick hyperparameter values or t
 | `reg_lambda` (L2) | 0.1 – 100 | log-uniform |
 | `n_estimators` | not searched | early stopping, max 5,000 |
 
-- If compute is too tight, cut the number of configurations **for every setup at once**, never for one setup only.
+- **Budget confirmed at 40 configurations** (timing run, 6 Dec 2026, `member_c/results/timing_pooled_H15.csv`).
+  On a 10-core laptop the full pooled search costs about 3 h per horizon with ~80 features (about 9 h for H = 5, 15, 30).
+  Any later change to the budget applies to every setup at once, never to one setup only.
 
 ### 5. Pooled first, then the per-asset check
 
@@ -88,6 +90,9 @@ The fold's validation month is **never** used to pick hyperparameter values or t
 
 `protocol_version, member, setup, asset, H, fold, config_id, stage (search/refit), <all 7 parameters>, best_iteration,
 n_train_rows, n_features, inner_rmse, val_rmse, train_seconds, n_jobs, machine, xgboost_version`
+
+A search fit whose `best_iteration + 1` equals 5,000 hit the tree cap without early stopping. Keep it, but count such fits
+when reporting the search (in the timing run only one slow, weak configuration did).
 
 `train_seconds` covers `fit()` only (measured with `time.perf_counter`). This log is also the data for C's sensitivity plots and the cost comparison.
 
@@ -135,6 +140,11 @@ reproducible. Its trials are also spread evenly, so they double as data for the 
 If one setup got a bigger or luckier search, the comparison would measure tuning effort, not the setup. Fixed configurations and equal
 budgets remove that. Configuration 0 is the default, so the search can never end up worse than the default on the holdout.
 
+**Why 40 and not fewer.** The timing run estimates about 9 hours for the full pooled search over three horizons with the final
+feature count, which is one or two overnight runs. Halving to 20 would save about 4.5 hours but lower the chance of reaching the
+best 5 % of configurations from 87 % to 64 %, and leave fewer points for the sensitivity plots. Across 6 sampled configurations
+on fold 4, holdout RMSE varied by only about 3 %, so the search refines the model rather than rescues it.
+
 **Ranges.** They are centred on the values commonly used for tabular data and widened toward stronger regularization, because volatility
 is a noisy target. `min_child_weight` runs up to 200 because the pooled model has roughly a million rows, and for squared error
 this parameter is close to the minimum number of rows in a leaf. Log-uniform sampling is used where the parameter acts on a
@@ -179,4 +189,4 @@ part of what is being tested.
 1. **D:** your fold splitter puts the fold boundary between days, and the inner holdout here sits inside the training part it returns.
 2. **E:** whether QLIKE gets a bias correction when ŷ is converted back to variance.
 3. **A:** that classifier tuning uses PR-AUC on the inner holdout and handles class weights as a separate comparison (`scale_pos_weight`).
-4. **Everyone:** the 40-configuration budget, once the first pooled fit has been timed. If needed it is cut for all setups equally.
+4. ~~The 40-configuration budget~~ **Settled:** 40 configurations for every setup (timing run, 6 Dec 2026).

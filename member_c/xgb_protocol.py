@@ -1,4 +1,4 @@
-"""Shared XGBoost tuning protocol (Member C), version 0.1, provisional.
+"""Shared XGBoost tuning protocol (Member C), version 0.2: budget confirmed at 40, defaults provisional.
 
 Every XGBoost model in the project imports its settings from here so results are comparable.
 See member_c/tuning_protocol.md for the rules and the reasoning behind each choice.
@@ -26,7 +26,7 @@ import math
 import os
 import random
 
-PROTOCOL_VERSION = "0.1-provisional"
+PROTOCOL_VERSION = "0.2-provisional-defaults"
 
 # Seeds
 SEARCH_SEED = 4500            # draws the 40 configurations; same list for everyone
@@ -34,7 +34,7 @@ MODEL_SEED = 42               # XGBoost random_state
 SEED_CHECK_SEEDS = (42, 43, 44)
 
 # Budget and early stopping
-N_CONFIGS = 40
+N_CONFIGS = 40  # confirmed by the timing run (member_c/results/timing_pooled_H15.csv)
 MAX_TREES = 5000
 EARLY_STOPPING_ROUNDS = 100
 

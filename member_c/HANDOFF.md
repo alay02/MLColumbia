@@ -13,6 +13,9 @@ reading it first. Give your assistant this file. Everything below was run and ch
 | `member_c/xgb_protocol.py` | Shared XGBoost settings: defaults, search space, 40 configurations, inner holdout, log columns | Everyone who trains XGBoost |
 | `member_c/tuning_protocol.md` | The tuning rules and the reasoning behind them | Read Part 1 |
 | `member_c/check_activity_features.py` | Look-ahead and correctness checks for the activity features | Run after any change |
+| `member_c/xgb_runner.py` | Inner-holdout matrices (time-of-day profile fitted on the right rows), timed and logged search fits | Ben, Brant, anyone running the XGBoost search |
+| `member_c/standin_folds.py` | Temporary fold splitter with the `(fold, train_mask, val_mask)` interface. Replace with Ben's for reported results | Until Ben's splitter arrives |
+| `member_c/time_pooled_fit.py`, `member_c/results/timing_pooled_H15.csv` | The timing run that set the search budget, and its per-fit log | Reference |
 
 ---
 
@@ -176,8 +179,8 @@ from member_c.xgb_protocol import (sample_configs, search_params, refit_params, 
 Rules that every XGBoost run must follow:
 - Pick hyperparameters and tree counts on the inner holdout, **never** on the fold's validation month.
 - Refit on the whole training part with the chosen tree count, then predict the validation month.
-- Use `sample_configs()` unchanged. If the budget is cut, it is cut for every setup at once (Alay decides after timing).
-- Defaults are **v0.1, provisional**. Final defaults come from the pooled search on fold 1 at H = 15.
+- Use `sample_configs()` unchanged. **The budget is 40 configurations for every setup** (confirmed by the timing run: about 3 h per horizon for the pooled search with ~80 features on a 10-core laptop).
+- Defaults are **provisional** (protocol v0.2). Final defaults come from the pooled search on fold 1 at H = 15.
 
 ---
 
@@ -258,6 +261,6 @@ In the test (TSLA + NVDA, 2 configurations), each search fit took about 1 s and 
 | First 30 minutes of the day (Decision 2) | `_30` features are NaN until 9:59. XGBoost can still predict those rows; all models should be scored on the same rows | Everyone |
 | Minimum training data for a per-asset model (Decision 3) | Alay proposes 10 trading days (the inner holdout needs 5 + 5) | Everyone |
 | Brant's 5-minute fill limit for no-trade minutes | With a longer limit, TGP and USX would keep most of their rolling activity features | Brant |
-| XGBoost search budget (40 configurations) | Confirmed after timing the first pooled fit | Alay |
+| XGBoost search budget | **Settled: 40 configurations for every setup** | Alay |
 
 Questions: ask Alay (Member C).
