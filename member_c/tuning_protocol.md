@@ -72,7 +72,8 @@ The fold's validation month is **never** used to pick hyperparameter values or t
 1. Run the search on the plain pooled model for each fold and H.
 2. Per-asset models use the pooled winner for the same fold and H. Each asset still gets its own tree count from its own inner holdout.
 3. **Check:** at H = 15, run the full 40-configuration search per asset for four representative assets:
-   TSLA (liquid, full history), ASML (mid liquidity, 87 % of minutes traded), TGP (thin, 39 %), COIN (short history, folds 3–4 only).
+   TSLA (liquid, full history), ASML (mid liquidity, 87 % of minutes traded), USX (thin), COIN (short history, folds 3–4 only).
+   TGP is thinner still, but Brant's base table leaves it only 2,916 valid 15-minute targets in total, too few for per-fold per-asset tuning.
 4. If asset-specific tuning beats the borrowed pooled settings on validation RMSE by more than **twice the seed noise** (section 6)
    for at least 2 of the 4 assets, tune every per-asset model separately. Otherwise keep the borrowed settings.
 

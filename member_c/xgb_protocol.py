@@ -5,7 +5,7 @@ See member_c/tuning_protocol.md for the rules and the reasoning behind each choi
 
 Typical use (regression, one fold, one H):
 
-    from xgb_protocol import sample_configs, search_params, refit_params, inner_holdout_days
+    from member_c.xgb_protocol import sample_configs, search_params, refit_params, inner_holdout_days
     from xgboost import XGBRegressor
 
     fit_days, holdout_days = inner_holdout_days(train_df["date"].unique())
