@@ -7,7 +7,7 @@ Setups
                     training-period statistics, plus one-hot asset identifiers
 
 For every fold, everything is fitted on the training rows only:
-  1. the last 20% of training days are held out as an inner validation set;
+  1. the last 20% of training days (at least 5) are held out as an inner validation set;
   2. the regularization strength alpha is chosen by inner-validation RMSE;
   3. the scaler and the model are refitted on all training rows at that alpha.
 """
@@ -18,7 +18,8 @@ import pandas as pd
 from sklearn.linear_model import Lasso, Ridge
 from sklearn.preprocessing import StandardScaler
 
-from standins import apply_asset_norm, fit_asset_stats, monthly_folds
+from folds import eligible_assets, folds, inner_holdout_days
+from standins import apply_asset_norm, fit_asset_stats
 
 SETUPS = ("per_asset", "pooled", "pooled_id_norm")
 MODELS = ("ridge", "lasso")
@@ -26,8 +27,6 @@ ALPHAS = {
     "ridge": np.logspace(0, 7, 15),        # penalty on the sum of squared coefficients
     "lasso": np.logspace(-4.5, -0.5, 13),  # penalty on the sum of absolute coefficients
 }
-INNER_VAL_SHARE = 0.2
-MIN_TRAIN_ROWS = 2000  # an asset needs this many training rows to get its own model/statistics
 
 
 def _estimator(model: str, alpha: float):
@@ -43,9 +42,8 @@ def fit_with_alpha_search(X: np.ndarray, y: np.ndarray, days: np.ndarray, model:
     Returns (scaler, fitted estimator, path) where path is a list of dicts with
     alpha, inner-validation RMSE and the standardized coefficients at that alpha.
     """
-    unique_days = np.sort(np.unique(days))
-    cut = unique_days[int(len(unique_days) * (1 - INNER_VAL_SHARE))]
-    inner_val = days >= cut
+    _, holdout_days = inner_holdout_days(days)
+    inner_val = days >= holdout_days[0]
 
     scaler = StandardScaler().fit(X[~inner_val])
     X_in, X_out = scaler.transform(X[~inner_val]), scaler.transform(X[inner_val])
@@ -99,10 +97,9 @@ def run_setup(df: pd.DataFrame, features: list[str], horizon: int, setup: str, m
     all_assets = sorted(data["asset"].unique())
     preds, coefs, paths = [], [], []
 
-    for fold, train_mask, val_mask in monthly_folds(data["timestamp"], include_test):
+    for fold, train_mask, val_mask in folds(data["timestamp"], include_test):
         train, val = data[train_mask], data[val_mask]
-        counts = train["asset"].value_counts()
-        ready = [a for a in all_assets if counts.get(a, 0) >= MIN_TRAIN_ROWS]
+        ready = eligible_assets(train)  # enough training days and rows for an own model
 
         if setup == "per_asset":
             groups = [(a, train[train["asset"] == a], val[val["asset"] == a]) for a in ready]

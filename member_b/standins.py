@@ -4,7 +4,6 @@ Everything in this file exists only so Role B's code can run before the shared
 pieces are ready. Replace each function when the real one arrives:
 
     load_trades, add_targets      -> Member A's base table
-    monthly_folds                 -> Member D's fold splitter
     fit_asset_stats, apply_asset_norm -> Member D's per-asset normalization tool
     regression_metrics            -> Member E's metric functions
     baseline_log_rv               -> Member E's historical-volatility baseline
@@ -94,27 +93,8 @@ def add_targets(df: pd.DataFrame, horizons=HORIZONS, eps: float = EPS) -> pd.Dat
 
 
 # --------------------------------------------------------------------------
-# Member D stand-in: folds and per-asset normalization
+# Member D stand-in: per-asset normalization (folds are in folds.py)
 # --------------------------------------------------------------------------
-_FOLD_MONTHS = {"1": (2, 3), "2": (3, 4), "3": (4, 5), "4": (5, 6)}  # (last train month, val month)
-_TEST_MONTHS = (6, 7)
-
-
-def monthly_folds(timestamps: pd.Series, include_test: bool = False):
-    """Yield (fold_name, train_mask, val_mask) for the expanding monthly scheme.
-
-    Targets never cross a day boundary, so the last training row's forward
-    window ends before the first validation row: the H-minute gap holds by
-    construction.
-    """
-    month = timestamps.dt.month.to_numpy()
-    folds = dict(_FOLD_MONTHS)
-    if include_test:
-        folds["test"] = _TEST_MONTHS
-    for name, (last_train, val_month) in folds.items():
-        yield name, month <= last_train, month == val_month
-
-
 def fit_asset_stats(train: pd.DataFrame, features: list[str]) -> pd.DataFrame:
     """Per-asset mean and std of each feature, from training rows only."""
     return train.groupby("asset")[features].agg(["mean", "std"])

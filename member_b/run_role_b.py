@@ -10,7 +10,8 @@ modeling decision is final.
 
 Data and targets come from Brant's base table (base_table.py). Pass
 --standin-data to rebuild them from the raw CSV files with standins.py instead.
-Folds, normalization, baseline and metrics are still stand-ins, and only
+Folds come from folds.py (draft for Ben to review). Normalization, baseline and
+metrics are still stand-ins, and only
 Role B's own price and volatility features are used.
 """
 from __future__ import annotations
@@ -26,7 +27,8 @@ import plots
 from base_table import BASE_TABLE, load_base_table
 from features_price_vol import add_price_vol_features, model_features
 from pred_io import save_predictions
-from standins import ASSETS, add_targets, baseline_log_rv, load_all, monthly_folds
+from folds import folds
+from standins import ASSETS, add_targets, baseline_log_rv, load_all
 
 HERE = Path(__file__).resolve().parent
 
@@ -36,7 +38,7 @@ def baseline_predictions(df: pd.DataFrame, horizon: int, include_test: bool) -> 
     data = df[["asset", "timestamp"]].assign(y_pred=baseline_log_rv(df, horizon), y=df[f"y_{horizon}"])
     data = data.dropna().reset_index(drop=True)
     parts = [data.loc[val, ["asset", "timestamp", "y_pred"]].assign(fold=fold)
-             for fold, _, val in monthly_folds(data["timestamp"], include_test)]
+             for fold, _, val in folds(data["timestamp"], include_test)]
     return pd.concat(parts, ignore_index=True).assign(
         horizon=horizon, model="baseline", setup="none", variant="main")
 

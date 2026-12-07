@@ -4,7 +4,7 @@
 | validation | 5 | lasso | per_asset | main | 439131 | 16 | 0.3506 | 0.5277 | 0.4281 | 0.4305 | 0.7525 |
 | validation | 5 | lasso | pooled | main | 444861 | 17 | 0.3529 | 0.5313 | 0.4245 | 0.4580 | 0.7525 |
 | validation | 5 | lasso | pooled_id_norm | main | 439131 | 16 | 0.3518 | 0.5272 | 0.4294 | 0.4413 | 0.7523 |
-| validation | 5 | ridge | per_asset | main | 439131 | 16 | 0.3500 | 0.5271 | 0.4294 | 0.4313 | 0.7536 |
+| validation | 5 | ridge | per_asset | main | 439131 | 16 | 0.3500 | 0.5271 | 0.4294 | 0.4313 | 0.7537 |
 | validation | 5 | ridge | pooled | main | 444861 | 17 | 0.3529 | 0.5314 | 0.4244 | 0.4577 | 0.7525 |
 | validation | 5 | ridge | pooled_id_norm | main | 439131 | 16 | 0.3517 | 0.5271 | 0.4294 | 0.4414 | 0.7524 |
 | validation | 15 | baseline | none | main | 452392 | 17 | 0.2705 | 0.3468 | 0.0000 | 0.2852 | 0.8307 |
@@ -15,7 +15,7 @@
 | validation | 15 | ridge | pooled | main | 430437 | 17 | 0.2311 | 0.2977 | 0.2555 | 0.2039 | 0.8515 |
 | validation | 15 | ridge | pooled_id_norm | main | 424699 | 16 | 0.2284 | 0.2939 | 0.2684 | 0.1892 | 0.8558 |
 | validation | 30 | baseline | none | main | 409684 | 17 | 0.2271 | 0.2914 | 0.0000 | 0.1821 | 0.8708 |
-| validation | 30 | lasso | per_asset | main | 404465 | 15 | 0.1959 | 0.2523 | 0.2425 | 0.1373 | 0.8846 |
+| validation | 30 | lasso | per_asset | main | 404465 | 15 | 0.1960 | 0.2523 | 0.2424 | 0.1373 | 0.8846 |
 | validation | 30 | lasso | pooled | main | 409684 | 17 | 0.2006 | 0.2598 | 0.2052 | 0.1565 | 0.8758 |
 | validation | 30 | lasso | pooled_id_norm | main | 404465 | 15 | 0.1967 | 0.2536 | 0.2346 | 0.1416 | 0.8843 |
 | validation | 30 | ridge | per_asset | main | 404465 | 15 | 0.1952 | 0.2515 | 0.2473 | 0.1369 | 0.8853 |
