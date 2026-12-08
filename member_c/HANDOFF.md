@@ -14,12 +14,10 @@ the same 45 shared features, rows, folds (`member_d/folds.py`), baseline and met
 | `member_c/base_table.py` | Loads Brant's base table with correct types; Parquet cache | Everyone |
 | `member_c/features_activity.py` | The 26 trading-activity features of the shared 45 (+ optional time-of-day z-scores, fitted per fold) | Everyone (part of the shared feature table) |
 | `member_c/check_activity_features.py` | Look-ahead and correctness checks for the activity features | Run after any change |
-| `member_c/shared_setup.py` | The plan's common setup as Alay's code applies it: the 45 features, usable rows, zero-volatility rule, the five metrics | Reference; stand-in parts are replaced by Haocheng's shared code once merged |
-| `member_c/standin_price_vol.py` | Unchanged copy of Haocheng's `features_price_vol.py` (PR #1), until his module can be imported from the repo root | Nobody else: use Haocheng's |
+| `member_c/shared_setup.py` | Thin adapter over Haocheng's shared code (`member_b.feature_table`, `member_b.metrics`): usable-row masks, row counts, model and baseline metrics side by side | Used by the pipeline; others should import `member_b` directly |
 | `member_c/pipeline.py` | Alay's XGBoost model in one resumable command: search + refit per fold, self-check, hyperparameter and importance tables, prediction files | Anyone reading Alay's results |
 | `member_c/xgb_protocol.py`, `member_c/tuning_protocol.md` | XGBoost settings (search space, 40 configurations, seeds) and the reasoning behind them | Alay; reference for the report |
 | `member_c/xgb_runner.py` | Inner-holdout matrices (time-of-day profile fitted on the right rows), timed and logged search fits | Used by the pipeline |
-| `member_c/predictions.py` | Writes prediction files in the shared format (stand-in until Haocheng's `pred_io.py` is merged) | Used by the pipeline |
 | `member_c/time_pooled_fit.py`, `member_c/results/timing_pooled_H15.csv` | The timing run that set the search budget, and its per-fit log | Reference |
 
 ---
@@ -273,10 +271,10 @@ uv run python -m member_c.pipeline --H 15 --publish
   them. It is refused for smoke runs, reduced budgets or a subset of folds. The test fold (July) is refused until the team freezes
   every model.
 - **Resumable:** every fit is appended to `run_log.csv` as it finishes, so rerunning the same command skips finished work.
-- **Stand-ins until Haocheng's PR #1 is merged and importable from the repo root:** the price features
-  (`member_c/standin_price_vol.py`, an unchanged copy), the zero-volatility rule and the metrics (`member_c/shared_setup.py`) and the
-  prediction writer (`member_c/predictions.py`). They follow the plan's definitions and reproduce Haocheng's row counts exactly;
-  swap the imports when his code lands.
+- **Shared code is Haocheng's (PR #1, merged 8 Dec 2026):** the 45-feature table and zero-volatility rule
+  (`member_b.feature_table.load_feature_table`), the baseline and metrics (`member_b.metrics`) and the prediction writer
+  (`member_b.pred_io.save_predictions`). Before the swap, the stand-ins Alay had written were checked against his code: the same 45
+  features with identical values, identical usable rows at every horizon (695,951 / 676,024 / 643,632) and the same metric values.
 - **Smoke run (2 configurations, folds 1 and 3, H = 15):** pooled XGBoost RMSE 0.280 vs baseline 0.332, R² vs baseline 0.29;
   price/volatility features carry about 96 % of the total gain. A pipeline check, not a result.
 
@@ -297,7 +295,7 @@ uv run python -m member_c.pipeline --H 15 --publish
 | Decision | Effect here | Led by |
 |---|---|---|
 | ε = 1e-6 | Brant proposed keeping it as the shared convention; the plan uses it | Brant and Ricky |
-| Metric definitions (QLIKE on log errors) | `regression_metrics` in `member_c/shared_setup.py` follows the plan's definitions | Ricky |
+| Metric definitions (QLIKE on log errors) | The pipeline uses `member_b.metrics.regression_metrics` (Haocheng's), still to be confirmed | Ricky |
 | Zero-volatility rows | Dropped from training and scoring (plan); the report should say flat windows are excluded | Everyone |
 | Brant's 5-minute fill limit | Stays for now. Partial-window activity features with a coverage feature (Brant's 80 % proposal) would be an extra, not part of the 45 | Brant, Alay |
 | XGBoost search budget | **Settled: 40 configurations** | Alay |

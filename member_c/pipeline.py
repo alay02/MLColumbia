@@ -27,8 +27,8 @@ member_c/results/runs/<run-name>/<label>/H<H>/ (git-ignored). Prediction files a
 only with --publish, which is refused for smoke runs and reduced budgets. July (the test fold) is refused
 until the team freezes every model.
 
-Stand-ins until Haocheng's PR #1 is merged and importable: price features, zero-volatility rule, metrics and
-the prediction writer (see member_c/shared_setup.py and member_c/predictions.py).
+The shared table, the zero-volatility rule, the baseline, the metrics and the prediction writer are Haocheng's
+(member_b.feature_table, member_b.metrics, member_b.pred_io; see member_c/shared_setup.py).
 """
 
 import argparse
@@ -40,11 +40,11 @@ import pandas as pd
 import xgboost
 from xgboost import XGBRegressor
 
-from member_c.base_table import NOT_FEATURE_COLUMNS, load_base_table
+from member_b.pred_io import save_predictions
+from member_c.base_table import NOT_FEATURE_COLUMNS
 from member_c.features_activity import ACTIVITY_FEATURES
-from member_c.predictions import save_predictions
-from member_c.shared_setup import (SHARED_FEATURES, add_shared_features, regression_metrics, row_counts,
-                                   usable_mask)
+from member_c.shared_setup import (SHARED_FEATURES, baseline_log_rv, load_feature_table, regression_metrics,
+                                   row_counts, usable_mask)
 from member_c.xgb_protocol import (FIXED_PARAMS, LOG_COLUMNS, N_CONFIGS, PER_ASSET_MIN_RELATIVE_GAIN,
                                    PER_ASSET_MIN_WINS, PROTOCOL_VERSION, SEED_CHECK_SEEDS, MODEL_SEED, TUNED_NAMES,
                                    refit_params, sample_configs)
@@ -368,9 +368,8 @@ def step_summary(df, run):
              f"Features `{run.feature_set}` ({len(run.features)} columns"
              f"{' + time-of-day z-scores' if run.use_tod else ''}), rows `{run.rows}`, {run.n_configs} configurations, "
              f"folds {', '.join(run.fold_names)}, protocol {PROTOCOL_VERSION}.",
-             "Folds: member_d/folds.py. Metrics, zero-volatility rule and price features: stand-ins written to the "
-             "plan's definitions until Haocheng's shared code is merged. The report's numbers come from his "
-             "comparison (plan Part 4).", "",
+             "Folds: member_d/folds.py. Feature table, zero-volatility rule, baseline, metrics and prediction files: "
+             "member_b (Haocheng). The report's numbers come from his comparison (plan Part 4).", "",
              "## Rows (whole table)", "",
              f"Valid targets {counts['valid_targets']:,}; with all {len(run.features)} features present "
              f"{counts['with_all_features']:,}; after the zero-volatility rule {counts['after_zero_volatility_rule']:,}."
@@ -483,14 +482,16 @@ def step_summary(df, run):
     print("\n" + text)
 
     if not preds.empty:
-        for stale in (run.out_dir / "preds").glob("*.parquet"):  # rewritten from the parts every time
+        for stale in (run.out_dir / "preds").glob("C_xgb_*"):  # rewritten from the parts every time
             stale.unlink()
-        paths = save_predictions(preds, run.out_dir / "preds")
-        print("prediction files:", ", ".join(p.name for p in paths))
+        out = save_predictions(preds, run.out_dir / "preds", member="C")
+        print("prediction files:", ", ".join(p.name for p in sorted(out.glob("C_xgb_*"))))
         if run.publish:
-            published = save_predictions(preds, PUBLISH_DIR)
+            for stale in PUBLISH_DIR.glob(f"C_xgb_*_H{run.H}.*"):  # this horizon's files are rewritten in full
+                stale.unlink()
+            published = save_predictions(preds, PUBLISH_DIR, member="C")
             print(f"published to {PUBLISH_DIR.relative_to(MEMBER_C_DIR.parent)}/:",
-                  ", ".join(p.name for p in published))
+                  ", ".join(p.name for p in sorted(published.glob(f"C_xgb_*_H{run.H}.*"))))
 
 
 STEPS = {"pooled": step_pooled, "summary": step_summary, "per_asset": step_per_asset, "check": step_check,
@@ -562,9 +563,9 @@ def main(argv=None):
     run = Run(args)
     print(f"run {run.name}/{run.label} | H = {run.H} | {run.n_configs} configs | folds {run.fold_names} | "
           f"output {run.out_dir}", flush=True)
-    df = add_shared_features(load_base_table())
+    df = load_feature_table()  # y_H is NaN on rows the plan excludes (invalid target, zero volatility)
     check_features(df, run.features)
-    df["baseline"] = df[f"log_rv_{run.H}"]  # the plan's baseline: log realized volatility of the past H minutes
+    df["baseline"] = baseline_log_rv(df, run.H)  # log realized volatility of the past H minutes
     run.usable = usable_mask(df, run.H, run.features, complete=run.rows == "complete")
     for step in args.steps.split(","):
         STEPS[step](df, run)
