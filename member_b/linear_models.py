@@ -25,7 +25,7 @@ SETUPS = ("per_asset", "pooled", "pooled_id_norm")
 MODELS = ("ridge", "lasso")
 ALPHAS = {
     "ridge": np.logspace(0, 7, 15),        # penalty on the sum of squared coefficients
-    "lasso": np.logspace(-4.5, -0.5, 13),  # penalty on the sum of absolute coefficients
+    "lasso": np.logspace(-5.5, -0.5, 16),  # penalty on the sum of absolute coefficients
 }
 
 
