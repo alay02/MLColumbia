@@ -18,8 +18,8 @@ import pandas as pd
 from sklearn.linear_model import Lasso, Ridge
 from sklearn.preprocessing import StandardScaler
 
-from folds import eligible_assets, folds, inner_holdout_days
-from standins import apply_asset_norm, fit_asset_stats
+from member_d.folds import eligible_assets, folds, inner_holdout_days
+from member_b.standins import apply_asset_norm, fit_asset_stats
 
 SETUPS = ("per_asset", "pooled", "pooled_id_norm")
 MODELS = ("ridge", "lasso")

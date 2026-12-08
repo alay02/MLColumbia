@@ -5,8 +5,6 @@ pieces are ready. Replace each function when the real one arrives:
 
     load_trades, add_targets      -> Member A's base table
     fit_asset_stats, apply_asset_norm -> Member D's per-asset normalization tool
-    regression_metrics            -> Member E's metric functions
-    baseline_log_rv               -> Member E's historical-volatility baseline
 
 Nothing here is meant to be the team's final definition of anything.
 """
@@ -16,7 +14,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import spearmanr
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "intraday"
 ASSETS = ["ABR", "AMZN", "ASML", "BA", "COIN", "GS", "NET", "NFLX", "NIO",
@@ -93,7 +90,7 @@ def add_targets(df: pd.DataFrame, horizons=HORIZONS, eps: float = EPS) -> pd.Dat
 
 
 # --------------------------------------------------------------------------
-# Member D stand-in: per-asset normalization (folds are in folds.py)
+# Member D stand-in: per-asset normalization (folds are in member_d/folds.py)
 # --------------------------------------------------------------------------
 def fit_asset_stats(train: pd.DataFrame, features: list[str]) -> pd.DataFrame:
     """Per-asset mean and std of each feature, from training rows only."""
@@ -106,33 +103,3 @@ def apply_asset_norm(df: pd.DataFrame, stats: pd.DataFrame, features: list[str])
     std = stats.xs("std", axis=1, level=1).reindex(df["asset"]).to_numpy()
     std = np.where((std > 0) & np.isfinite(std), std, 1.0)
     return (df[features].to_numpy() - mean) / std
-
-
-# --------------------------------------------------------------------------
-# Member E stand-in: baseline and metrics
-# --------------------------------------------------------------------------
-def baseline_log_rv(df: pd.DataFrame, horizon: int) -> pd.Series:
-    """Historical-volatility baseline: log RV of the preceding `horizon` minutes."""
-    return df[f"log_rv_{horizon}"]
-
-
-def regression_metrics(y_true, y_pred, y_base=None) -> dict:
-    """MAE, RMSE, QLIKE and rank correlation on log volatility.
-
-    QLIKE is computed on variance: with d = y_true - y_pred (log-vol error),
-    the realized-to-forecast variance ratio is exp(2d) and
-    QLIKE = ratio - log(ratio) - 1, averaged. Zero means a perfect forecast.
-    """
-    y_true, y_pred = np.asarray(y_true, float), np.asarray(y_pred, float)
-    err = y_true - y_pred
-    out = {
-        "n": len(err),
-        "mae": np.abs(err).mean(),
-        "rmse": np.sqrt((err ** 2).mean()),
-        "qlike": (np.exp(2 * err) - 2 * err - 1).mean(),
-        "rank_corr": spearmanr(y_true, y_pred).statistic,
-    }
-    if y_base is not None:
-        base_err = y_true - np.asarray(y_base, float)
-        out["r2_vs_baseline"] = 1 - (err ** 2).sum() / (base_err ** 2).sum()
-    return out

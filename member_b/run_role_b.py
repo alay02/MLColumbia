@@ -1,18 +1,21 @@
 """Role B: run Ridge and Lasso end to end and write predictions, coefficients and plots.
 
-Examples:
-    python run_role_b.py                                  # all 17 assets, H=15, all setups
-    python run_role_b.py --assets TSLA --setups per_asset # quick single-asset run
-    python run_role_b.py --horizons 5 15 30               # all three horizons
+Run from the repo root:
+    python -m member_b.run_role_b                                  # all 17 assets, H=15, all setups
+    python -m member_b.run_role_b --assets TSLA --setups per_asset # quick single-asset run
+    python -m member_b.run_role_b --horizons 5 15 30               # all three horizons
+    python -m member_b.run_role_b --features all --setups pooled   # the shared 45 features
 
 The July test fold is only run with --include-test. Leave it off until every
 modeling decision is final.
 
 Data and targets come from Brant's base table (base_table.py). Pass
 --standin-data to rebuild them from the raw CSV files with standins.py instead.
-Folds come from folds.py (draft for Ben to review). Normalization, baseline and
-metrics are still stand-ins, and only
-Role B's own price and volatility features are used.
+Folds come from member_d/folds.py (Ben's shared splitter; the test fold is July only).
+Rows where the next or previous H minutes have zero volatility are left out
+(base_table.drop_zero_volatility). --features price_vol (default) uses Role B's
+19 features; --features all uses the shared 45 (feature_table.py). Per-asset
+normalization is still a stand-in.
 """
 from __future__ import annotations
 
@@ -22,19 +25,20 @@ from pathlib import Path
 
 import pandas as pd
 
-import linear_models as lm
-import plots
-from base_table import BASE_TABLE, load_base_table
-from features_price_vol import add_price_vol_features, model_features
-from pred_io import save_predictions
-from folds import folds
-from standins import ASSETS, add_targets, baseline_log_rv, load_all
+from member_b import linear_models as lm
+from member_b import plots
+from member_b.base_table import BASE_TABLE, drop_zero_volatility, load_base_table
+from member_b.features_price_vol import add_price_vol_features, model_features
+from member_b.metrics import baseline_log_rv
+from member_b.pred_io import TIMEZONE, save_predictions
+from member_b.standins import ASSETS, add_targets, load_all
+from member_d.folds import folds
 
 HERE = Path(__file__).resolve().parent
 
 
 def baseline_predictions(df: pd.DataFrame, horizon: int, include_test: bool) -> pd.DataFrame:
-    """Stand-in for Member E's baseline prediction files."""
+    """Baseline forecasts for every row that has a baseline value and a target."""
     data = df[["asset", "timestamp"]].assign(y_pred=baseline_log_rv(df, horizon), y=df[f"y_{horizon}"])
     data = data.dropna().reset_index(drop=True)
     parts = [data.loc[val, ["asset", "timestamp", "y_pred"]].assign(fold=fold)
@@ -49,6 +53,8 @@ def main():
     parser.add_argument("--horizons", nargs="+", type=int, default=[15])
     parser.add_argument("--setups", nargs="+", default=list(lm.SETUPS), choices=lm.SETUPS)
     parser.add_argument("--models", nargs="+", default=list(lm.MODELS), choices=lm.MODELS)
+    parser.add_argument("--features", default="price_vol", choices=("price_vol", "all"),
+                        help="price_vol: Role B's 19 features; all: the shared 45")
     parser.add_argument("--out", default=str(HERE / "outputs"))
     parser.add_argument("--include-test", action="store_true")
     parser.add_argument("--base", default=str(BASE_TABLE), help="path to the base table")
@@ -59,11 +65,16 @@ def main():
     (out / "figures").mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()
-    if args.standin_data:
-        df = add_targets(add_price_vol_features(load_all(args.assets)))
-    else:
-        df = add_price_vol_features(load_base_table(args.base, args.assets))
     features = model_features()
+    if args.standin_data:
+        df = load_all(args.assets)  # raw files hold New York local time without a timezone
+        df["timestamp"] = df["timestamp"].dt.tz_localize(TIMEZONE)
+        df = add_targets(add_price_vol_features(df))
+    elif args.features == "all":
+        from member_b.feature_table import FEATURES as features, load_feature_table
+        df = load_feature_table(args.base, args.assets)
+    else:
+        df = drop_zero_volatility(add_price_vol_features(load_base_table(args.base, args.assets)))
     print(f"loaded {len(df):,} rows, {df['asset'].nunique()} assets, "
           f"{len(features)} features ({time.time() - t0:.0f}s)")
 

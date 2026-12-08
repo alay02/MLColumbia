@@ -1,13 +1,13 @@
 """Checks for Role B's features on the base table: no look-ahead, and the definitions hold.
 
-Run:  python check_features.py
+Run from the repo root:  python -m member_b.check_features
 """
 from __future__ import annotations
 
 import numpy as np
 
-from base_table import load_base_table
-from features_price_vol import EPS, add_price_vol_features, feature_names
+from member_b.base_table import load_base_table
+from member_b.features_price_vol import EPS, add_price_vol_features, feature_names
 
 
 def check_no_lookahead(df, n_cuts=5, seed=0):

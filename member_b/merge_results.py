@@ -1,7 +1,8 @@
 """Role B: merge every member's prediction files into the main results table.
 
 Usage:
-    python merge_results.py --preds outputs/preds --targets outputs/targets.csv.gz --out outputs
+    python -m member_b.merge_results --preds member_b/outputs/preds \
+        --targets member_b/outputs/targets.csv.gz --out member_b/outputs
 
 The targets table needs asset, timestamp and y_5 / y_15 / y_30. For now it is
 written by run_role_b.py; later it comes from Member A's base table.
@@ -18,16 +19,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from pred_io import load_predictions
-from standins import regression_metrics  # replace with Member E's metric functions
+from member_b.metrics import regression_metrics
+from member_b.pred_io import load_predictions, ny_timestamps
 
+HERE = Path(__file__).resolve().parent
 GROUP = ["model", "setup", "variant", "horizon"]
 ROW_KEY = ["asset", "timestamp", "horizon", "fold"]
 
 
 def load_targets(path: Path | str) -> pd.DataFrame:
     path = Path(path)
-    wide = pd.read_parquet(path) if path.suffix == ".parquet" else pd.read_csv(path, parse_dates=["timestamp"])
+    wide = pd.read_parquet(path) if path.suffix == ".parquet" else pd.read_csv(path)
+    wide["timestamp"] = ny_timestamps(wide["timestamp"])
     long = wide.melt(id_vars=["asset", "timestamp"], var_name="horizon", value_name="y_true")
     long["horizon"] = long["horizon"].str.replace("y_", "").astype(int)
     return long.dropna(subset=["y_true"])
@@ -66,9 +69,9 @@ def to_markdown(results: pd.DataFrame) -> str:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--preds", default="outputs/preds")
-    parser.add_argument("--targets", default="outputs/targets.csv.gz")
-    parser.add_argument("--out", default="outputs")
+    parser.add_argument("--preds", default=str(HERE / "outputs" / "preds"))
+    parser.add_argument("--targets", default=str(HERE / "outputs" / "targets.csv.gz"))
+    parser.add_argument("--out", default=str(HERE / "outputs"))
     args = parser.parse_args()
 
     results = build_results(load_predictions(args.preds), load_targets(args.targets))

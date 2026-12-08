@@ -2,6 +2,8 @@
 
 See PREDICTION_FORMAT.md for the specification. Every member's models write
 their forecasts through save_predictions so the results can be merged.
+
+    from member_b.pred_io import save_predictions, load_predictions
 """
 from __future__ import annotations
 
@@ -14,6 +16,26 @@ KEY = ["asset", "timestamp", "horizon", "fold", "model", "setup", "variant"]
 FOLDS = {"1", "2", "3", "4", "test", "loao"}
 SETUPS = {"per_asset", "pooled", "pooled_id_norm", "none"}
 HORIZONS = {5, 15, 30}
+TIMEZONE = "America/New_York"
+_HAS_OFFSET = r"(?:Z|[+-]\d{2}:?\d{2})$"
+
+
+def ny_timestamps(ts: pd.Series) -> pd.Series:
+    """Return timestamps as timezone-aware New York time; raise if the timezone is missing.
+
+    Accepts timezone-aware datetimes, or strings that carry a UTC offset
+    (how a CSV file stores them, for example 2021-03-01 09:35:00-05:00).
+    """
+    if isinstance(ts.dtype, pd.DatetimeTZDtype):
+        out = ts
+    elif pd.api.types.is_datetime64_any_dtype(ts):
+        raise ValueError(f"timestamp has no timezone; it must be timezone-aware {TIMEZONE}")
+    else:
+        text = ts.astype(str)
+        if not text.str.contains(_HAS_OFFSET).all():
+            raise ValueError(f"timestamp has no timezone; it must be timezone-aware {TIMEZONE}")
+        out = pd.to_datetime(text, utc=True)
+    return out.dt.tz_convert(TIMEZONE).dt.as_unit("ns")
 
 
 def _has_parquet() -> bool:
@@ -32,7 +54,7 @@ def validate_predictions(df: pd.DataFrame) -> pd.DataFrame:
     df = df[COLUMNS].copy()
     df["fold"] = df["fold"].astype(str)
     df["horizon"] = df["horizon"].astype(int)
-    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    df["timestamp"] = ny_timestamps(df["timestamp"])
     if df["y_pred"].isna().any():
         raise ValueError("y_pred contains NaN")
     for col, allowed in (("fold", FOLDS), ("setup", SETUPS), ("horizon", HORIZONS)):
@@ -70,7 +92,7 @@ def load_predictions(pred_dir: Path | str) -> pd.DataFrame:
         if path.name.endswith(".parquet"):
             parts.append(pd.read_parquet(path))
         elif path.name.endswith(".csv.gz") or path.name.endswith(".csv"):
-            parts.append(pd.read_csv(path, parse_dates=["timestamp"], dtype={"fold": str}))
+            parts.append(pd.read_csv(path, dtype={"fold": str, "timestamp": str}))
     if not parts:
         raise FileNotFoundError(f"no prediction files in {pred_dir}")
     return validate_predictions(pd.concat(parts, ignore_index=True))

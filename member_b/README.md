@@ -2,46 +2,59 @@
 
 ## Run
 
-From this folder (`member_b/`); the modules import each other by plain name:
+From the **repo root**; modules import each other as `member_b.<module>`:
 
 ```bash
-python check_features.py                 # look-ahead and definition checks
-python folds.py                          # fold dates, gap check, assets without enough data
-python run_role_b.py                     # all 17 assets, H=15, three setups, about 2 minutes
-python run_role_b.py --horizons 5 15 30  # all three horizons
-python merge_results.py                  # build outputs/main_results.csv and .md
+python -m member_b.check_features                 # look-ahead and definition checks
+python -m member_b.feature_table                  # build the shared 45-feature table, print usable rows
+python -m member_b.run_role_b                     # all 17 assets, H=15, three setups, 19 features
+python -m member_b.run_role_b --horizons 5 15 30  # all three horizons
+python -m member_b.run_role_b --horizons 5 15 30 --features all --setups pooled   # shared 45 features
+python -m member_b.merge_results                  # build member_b/outputs/main_results.csv and .md
 ```
 
-Needs pandas, numpy, scipy, scikit-learn and matplotlib. Install `pyarrow` to write Parquet; without it, prediction files are written as `.csv.gz`.
+Needs pandas, numpy, scipy, scikit-learn and matplotlib. Prediction files are Parquet when `pyarrow` is installed, otherwise `.csv.gz`.
 
-Data and targets are read from Brant's base table, `../data/trade_data.csv.gz` (download it as described in `data/README.md`; change the path with `--base PATH`). `--standin-data` rebuilds them from the raw CSV files in `../intraday/` instead.
+Data and targets are read from Brant's base table, `data/trade_data.csv.gz` (see `data/README.md`; change the path with `--base PATH`).
 
-Outputs are written to `outputs/`, which is not committed. The latest validation results on the base table (H = 5, 15, 30; provisional: draft folds, stand-in metrics) are in `results/main_results.md`.
+Outputs are written to `member_b/outputs/`, which is not committed. The July test fold runs only with `--include-test`; leave it off until the whole team has frozen its models.
 
-Known mismatch: prediction files written here use New York time **without** a timezone, while `member_c/predictions.py` requires timezone-aware timestamps. To be aligned.
+## Shared pieces for the team
+
+```python
+from member_b.feature_table import FEATURES, load_feature_table   # the 45 inputs and the table
+from member_b.base_table import drop_zero_volatility              # already applied by load_feature_table
+from member_b.metrics import baseline_log_rv, regression_metrics  # proposed; Ricky to confirm
+from member_b.pred_io import save_predictions, load_predictions   # prediction file format
+from member_d.folds import folds                                  # Ben's splitter
+
+df = load_feature_table()
+rows = df.dropna(subset=FEATURES + ["y_15"]).reset_index(drop=True)   # rows to use for H = 15
+for fold, train_mask, val_mask in folds(rows["timestamp"]):
+    ...
+```
+
+Usable rows (all 45 features and the target present, zero-volatility rows left out): 695,951 at H = 5, 676,024 at H = 15, 643,632 at H = 30. The activity features remove no rows beyond those the price and volatility features already remove.
+
+Timestamps are timezone-aware `America/New_York` everywhere. `save_predictions` and `load_predictions` raise an error when the timezone is missing.
 
 ## Files
 
 | File | What it is | Status |
 | --- | --- | --- |
-| `features_price_vol.py` | The price and volatility features | Final interface; windows may change |
-| `linear_models.py` | Ridge and Lasso under the three training setups | Works; uses draft folds and stand-in normalization |
-| `pred_io.py`, `PREDICTION_FORMAT.md` | Shared prediction file format | Send to the team |
-| `merge_results.py` | Merges prediction files into the main results table | Works; uses stand-in metrics |
+| `feature_table.py` | The shared 45-feature table: 19 price and volatility features plus Alay's 26 activity features | Works |
+| `features_price_vol.py` | The price and volatility features | Final interface |
+| `base_table.py` | Loads the columns Role B needs from Brant's base table; `drop_zero_volatility` leaves out rows where the next or previous H minutes have zero volatility | Works |
+| `metrics.py` | Baseline (log RV of the previous H minutes) and the metrics: MAE, RMSE, R2 against the baseline, QLIKE, rank correlation | Proposed; Ricky to confirm |
+| `pred_io.py`, `PREDICTION_FORMAT.md` | Shared prediction file format | Works |
+| `linear_models.py` | Ridge and Lasso under the three training setups | Works; stand-in normalization |
+| `run_role_b.py` | Runs Ridge and Lasso end to end | Works |
+| `merge_results.py` | Merges prediction files into the main results table | Works |
 | `plots.py` | Regularization-path and coefficient plots | Works |
 | `check_features.py` | Checks that features use no future data | Works |
 | `report_concepts.md` | Draft report text for B's concepts | Draft |
-| `base_table.py` | Loads Brant's base table | Works |
-| `folds.py` | Proposed shared fold splitter, inner-holdout rule and minimum-data rule | Draft for Ben to review |
-| `standins.py` | Temporary loader, targets, normalization, metrics, baseline | Replace piece by piece |
+| `standins.py` | Temporary raw-file loader and per-asset normalization | Replace when Ben's tool arrives |
 
-## What to swap when shared pieces arrive
+## Still a stand-in
 
-| Stand-in in `standins.py` | Replace with | Used in |
-| --- | --- | --- |
-| `load_trades`, `load_all`, `add_targets` | Member A's base table: **done**, see `base_table.py` | `run_role_b.py` |
-| `fit_asset_stats`, `apply_asset_norm` | Member D's normalization tool | `linear_models.py` |
-| `regression_metrics` | Member E's metric functions | `merge_results.py` |
-| `baseline_log_rv` | Member E's baseline prediction files | `run_role_b.py` |
-
-When other members' feature columns are in the base table, pass the longer feature list to `linear_models.run_setup`.
+`fit_asset_stats` and `apply_asset_norm` in `standins.py` (per-asset normalization for `pooled_id_norm`), until Ben's normalization tool is in the repo.

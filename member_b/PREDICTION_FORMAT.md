@@ -9,10 +9,10 @@ One row per forecast.
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `asset` | string | Ticker, for example `TSLA` |
-| `timestamp` | datetime, minute resolution, Eastern Time | The minute t at which the forecast is made. It must match the base table's timestamp exactly. |
+| `timestamp` | datetime, minute resolution, timezone-aware `America/New_York` | The minute t at which the forecast is made. It must match the base table's timestamp exactly. A timestamp without a timezone is rejected. |
 | `horizon` | integer | 5, 15 or 30 |
 | `fold` | string | `1`, `2`, `3`, `4` for validation folds, `test` for July, `loao` for leave-one-asset-out |
-| `model` | string | Lowercase name: `baseline`, `ridge`, `lasso`, `xgb`, `logit`, `xgb_clf` |
+| `model` | string | Lowercase name: `baseline`, `ridge`, `lasso`, `xgb`, `rf`, `mlp`, `pcr`, `pls` |
 | `setup` | string | `per_asset`, `pooled`, `pooled_id_norm`, or `none` for the baseline |
 | `variant` | string | `main` for the standard run. Experiments use their own label, for example `trade_only` or `windows_short`. |
 | `y_pred` | float | Regression: the forecast of y = log(RV + eps). Classification: the predicted probability of the top-decile class. |
@@ -37,10 +37,10 @@ One row per forecast.
 `pred_io.py` does the checking and writing:
 
 ```python
-from pred_io import save_predictions, load_predictions
+from member_b.pred_io import save_predictions, load_predictions
 
 save_predictions(df, "outputs/preds", member="C")   # validates, then writes one file per group
 all_preds = load_predictions("outputs/preds")       # loads and validates every file
 ```
 
-`save_predictions` raises an error if a column is missing, a value is NaN, a key is duplicated, or `fold`, `setup` or `horizon` holds a value not listed above.
+`save_predictions` raises an error if a column is missing, a value is NaN, a key is duplicated, the timestamp has no timezone, or `fold`, `setup` or `horizon` holds a value not listed above.
