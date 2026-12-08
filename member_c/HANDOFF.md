@@ -267,10 +267,14 @@ uv run python -m member_c.pipeline --H 15 --publish
   `self_check.csv` (rows, RMSE, MAE, R² vs baseline, QLIKE, rank correlation per fold and over folds 1-4, next to the baseline on the
   same rows), `hyperparameters_tried.csv` and `hyperparameters_chosen.csv`, `feature_importance.csv` (share of total gain per feature,
   mean over folds), `summary.md`, training time, and prediction files in `preds/`.
-- **`--publish`** writes the prediction files to `member_c/preds/` (`C_xgb_pooled_main_H{5,15,30}.parquet`), where the plan collects
-  them. It is refused for smoke runs, reduced budgets or a subset of folds. The test fold (July) is refused until the team freezes
-  every model.
-- **Resumable:** every fit is appended to `run_log.csv` as it finishes, so rerunning the same command skips finished work.
+- **`--publish`** writes only the main result, `C_xgb_pooled_main_H<H>.parquet`, to `member_c/preds/`, where the plan collects it, and
+  replaces only that file. It is refused for smoke runs, reduced budgets, a subset of folds and the extras, and when any of folds 1-4
+  lacks its 40 search fits or its refit with the chosen configuration. The test fold (July) is refused until the team freezes every
+  model.
+- **Resumable:** every fit is appended to `run_log.csv` as it finishes, so rerunning the same command skips finished work. When a fit
+  is redone (for example a different winner after more configurations), only the latest one counts.
+- **Fingerprint:** each run folder stores `fingerprint.json` (data hash of the usable rows, features, protocol settings, XGBoost
+  version). If the inputs change, the folder is refused rather than reusing stale fits: use a new `--run-name` or delete the folder.
 - **Shared code is Haocheng's (PR #1, merged 8 Dec 2026):** the 45-feature table and zero-volatility rule
   (`member_b.feature_table.load_feature_table`), the baseline and metrics (`member_b.metrics`) and the prediction writer
   (`member_b.pred_io.save_predictions`). Before the swap, the stand-ins Alay had written were checked against his code: the same 45

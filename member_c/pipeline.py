@@ -22,16 +22,20 @@ Other extras: --features shared45_tod (adds the time-of-day z-scores), --rows al
 features, which XGBoost handles natively). Every combination writes to its own folder.
 
 The run is resumable: every fit is appended to run_log.csv as it finishes and every refit saves its
-predictions, so rerunning the same command skips finished work. Outputs go to
-member_c/results/runs/<run-name>/<label>/H<H>/ (git-ignored). Prediction files are written to member_c/preds/
-only with --publish, which is refused for smoke runs and reduced budgets. July (the test fold) is refused
-until the team freezes every model.
+predictions, so rerunning the same command skips finished work. A run folder records a fingerprint of its
+inputs (data, features, protocol, XGBoost version); if they change, the folder is refused instead of reusing
+stale fits. Outputs go to member_c/results/runs/<run-name>/<label>/H<H>/ (git-ignored).
+
+--publish writes only the main result, C_xgb_pooled_main_H<H>.parquet, to member_c/preds/. It is refused for
+smoke runs, reduced budgets, fold subsets and extras, and when any of folds 1-4 lacks its full search or its
+refit with the chosen configuration. July (the test fold) is refused until the team freezes every model.
 
 The shared table, the zero-volatility rule, the baseline, the metrics and the prediction writer are Haocheng's
 (member_b.feature_table, member_b.metrics, member_b.pred_io; see member_c/shared_setup.py).
 """
 
 import argparse
+import json
 import time
 from pathlib import Path
 
@@ -45,9 +49,10 @@ from member_c.base_table import NOT_FEATURE_COLUMNS
 from member_c.features_activity import ACTIVITY_FEATURES
 from member_c.shared_setup import (SHARED_FEATURES, baseline_log_rv, load_feature_table, regression_metrics,
                                    row_counts, usable_mask)
-from member_c.xgb_protocol import (FIXED_PARAMS, LOG_COLUMNS, N_CONFIGS, PER_ASSET_MIN_RELATIVE_GAIN,
-                                   PER_ASSET_MIN_WINS, PROTOCOL_VERSION, SEED_CHECK_SEEDS, MODEL_SEED, TUNED_NAMES,
-                                   refit_params, sample_configs)
+from member_c.xgb_protocol import (DEFAULT_TUNED, EARLY_STOPPING_ROUNDS, FIXED_PARAMS, INNER_HOLDOUT_FRACTION,
+                                   INNER_HOLDOUT_MIN_DAYS, LOG_COLUMNS, MAX_TREES, MODEL_SEED, N_CONFIGS,
+                                   PER_ASSET_MIN_RELATIVE_GAIN, PER_ASSET_MIN_WINS, PROTOCOL_VERSION, SEARCH_SEED,
+                                   SEARCH_SPACE, SEED_CHECK_SEEDS, TUNED_NAMES, refit_params, sample_configs)
 from member_c.xgb_runner import machine_name, refit_matrices, search_fit, search_matrices
 from member_d.folds import MIN_TRAIN_DAYS, MIN_TRAIN_ROWS, VALIDATION_FOLDS
 from member_d.folds import folds as team_folds
@@ -112,6 +117,24 @@ class RunLog:
             df = df[df[k].astype(str) == str(v)]
         return df
 
+    def latest(self, **match):
+        """The most recently logged row matching, or None."""
+        rows = self.rows(**match)
+        return None if rows.empty else rows.iloc[-1]
+
+
+def current_rows(log):
+    """The run log without superseded rows.
+
+    A refit (or seed refit, or skip) is replaced when it is redone, for example with a different configuration
+    after more search fits were added, so only the last row per model counts. Search fits are all kept.
+    """
+    if log.empty:
+        return log
+    cfg = log["config_id"].astype(str).where(log["stage"] == "search", "")
+    key = log[["setup", "variant", "asset", "H", "fold", "stage", "seed"]].astype(str).assign(_cfg=cfg)
+    return log[~key.duplicated(keep="last")]
+
 
 # ---- shared helpers -----------------------------------------------------------------------------------------
 
@@ -168,8 +191,9 @@ def run_refit(df, train_mask, val_mask, *, cfg, best_iteration, run, setup, vari
     """Refit on the whole training part, predict the validation rows, log, save predictions and importance."""
     stem = f"{setup}__{variant}__{asset}__fold{fold}__{stage}__seed{seed}"
     part = run.parts_dir / f"{stem}.parquet"
-    if run.log.done(setup=setup, variant=variant, asset=asset, H=run.H, fold=fold, config_id=cfg["config_id"],
-                    stage=stage, seed=seed) and (part.exists() or not save):
+    last = run.log.latest(setup=setup, variant=variant, asset=asset, H=run.H, fold=fold, stage=stage, seed=seed)
+    if (last is not None and int(last["config_id"]) == cfg["config_id"]
+            and int(last["best_iteration"]) == int(best_iteration) and (part.exists() or not save)):
         return
     mats = refit_matrices(df, train_mask, val_mask, run.H, run.features, use_tod=run.use_tod)
     if mats.eval.X.empty:
@@ -280,7 +304,7 @@ def step_seeds(df, run):
         run_refit(df, train, val, cfg=run.cfg(cid), best_iteration=best_it, run=run, setup="pooled",
                   variant="main", asset="all", fold=fold, seed=seed, stage="seed", save=False)
 
-    refits = run.log.rows(setup="per_asset", variant="main", H=run.H, stage="refit")
+    refits = current_rows(run.log.rows(setup="per_asset", variant="main", H=run.H, stage="refit"))
     for asset in run.check_assets:
         done = refits[refits["asset"].astype(str) == asset]
         last = next(((f, tr, va) for f, tr, va in reversed(folds) if f in set(done["fold"].astype(str))), None)
@@ -314,7 +338,9 @@ def self_check_table(scored, H):
     """The plan's self-check: five metrics per fold and over folds 1-4 together, model next to baseline."""
     rows = []
     for (setup, variant), g in scored.groupby(["setup", "file_variant"], sort=True):
-        for fold, part in [*sorted(g.groupby("fold")), ("1-4", g)]:
+        present = sorted(g["fold"].astype(str).unique())
+        together = "1-4" if tuple(present) == VALIDATION_FOLDS else "+".join(present)
+        for fold, part in [*sorted(g.groupby("fold")), (together, g)]:
             rows.append({"horizon": H, "setup": setup, "variant": variant, "fold": fold,
                          **regression_metrics(part[f"y_{H}"], part["y_pred"], part["baseline"])})
     return pd.DataFrame(rows)
@@ -357,7 +383,7 @@ def importance_table(run):
 
 
 def step_summary(df, run):
-    log = run.log.df.copy()
+    log = current_rows(run.log.df).copy()
     log["fold"] = log["fold"].astype(str)
     parts = sorted(run.parts_dir.glob("*__refit__*.parquet"))
     preds = pd.concat([pd.read_parquet(p) for p in parts], ignore_index=True) if parts else pd.DataFrame()
@@ -390,16 +416,17 @@ def step_summary(df, run):
                   *_md_table(show), ""]
         if no_base:
             lines += [f"{no_base:,} predicted rows have no baseline (past window incomplete) and are not scored here.", ""]
-        piv = scored[scored["setup"].isin(["pooled", "per_asset"])].pivot_table(
+        pair = scored["file_variant"].isin([run.file_variant("main", "pooled"), run.file_variant("main", "per_asset")])
+        piv = scored[pair & scored["setup"].isin(["pooled", "per_asset"])].pivot_table(
             index=["asset", "timestamp", "fold"], columns="setup", values="y_pred")
         if {"pooled", "per_asset"} <= set(piv.columns):
             common = piv.dropna().join(scored.drop_duplicates(["asset", "timestamp", "fold"]).set_index(
                 ["asset", "timestamp", "fold"])[[f"y_{run.H}"]])
             y = common[f"y_{run.H}"].to_numpy()
             err = lambda p: float(np.sqrt(np.mean((p - y) ** 2)))
-            lines += [f"Extra: pooled vs per-asset on the {len(common):,} rows both predicted: RMSE "
-                      f"{err(common['pooled'].to_numpy()):.4f} (pooled) vs {err(common['per_asset'].to_numpy()):.4f} "
-                      "(per-asset).", ""]
+            lines += [f"Extra: pooled vs per-asset (borrowed settings) on the {len(common):,} rows both predicted: "
+                      f"RMSE {err(common['pooled'].to_numpy()):.4f} (pooled) vs "
+                      f"{err(common['per_asset'].to_numpy()):.4f} (per-asset).", ""]
 
     tried, chosen = hyperparameter_tables(run)
     if not chosen.empty:
@@ -486,12 +513,42 @@ def step_summary(df, run):
             stale.unlink()
         out = save_predictions(preds, run.out_dir / "preds", member="C")
         print("prediction files:", ", ".join(p.name for p in sorted(out.glob("C_xgb_*"))))
-        if run.publish:
-            for stale in PUBLISH_DIR.glob(f"C_xgb_*_H{run.H}.*"):  # this horizon's files are rewritten in full
-                stale.unlink()
-            published = save_predictions(preds, PUBLISH_DIR, member="C")
-            print(f"published to {PUBLISH_DIR.relative_to(MEMBER_C_DIR.parent)}/:",
-                  ", ".join(p.name for p in sorted(published.glob(f"C_xgb_*_H{run.H}.*"))))
+    if run.publish:
+        main_preds = preds[(preds["setup"] == "pooled") & (preds["variant"] == "main")] if not preds.empty else preds
+        problems = publish_problems(run, main_preds, tried, log)
+        if problems:
+            raise SystemExit("not published to member_c/preds/:\n  " + "\n  ".join(problems))
+        for stale in PUBLISH_DIR.glob(f"C_xgb_pooled_main_H{run.H}.*"):  # only the file this run replaces
+            stale.unlink()
+        published = save_predictions(main_preds, PUBLISH_DIR, member="C")
+        print(f"published to {PUBLISH_DIR.relative_to(MEMBER_C_DIR.parent)}/:",
+              ", ".join(p.name for p in sorted(published.glob(f"C_xgb_pooled_main_H{run.H}.*"))))
+
+
+def publish_problems(run, main_preds, tried, log):
+    """Why the main result is not complete enough to hand in ([] if it is).
+
+    Every validation fold needs all N_CONFIGS search fits, a refit with the configuration and tree count the
+    search chose, and that refit's predictions.
+    """
+    problems = []
+    if run.label != "main":
+        problems.append(f"only the main result is published, not the extra '{run.label}'")
+    pred_folds = set(main_preds["fold"].astype(str)) if len(main_preds) else set()
+    refits = log[(log["setup"] == "pooled") & (log["variant"] == "main") & (log["stage"] == "refit")]
+    for fold in VALIDATION_FOLDS:
+        fits = tried[tried["fold"].astype(str) == fold]
+        if fits["config_id"].nunique() < N_CONFIGS:
+            problems.append(f"fold {fold}: {fits['config_id'].nunique()} of {N_CONFIGS} search fits")
+            continue
+        best = fits.loc[fits["inner_rmse"].idxmin()]
+        refit = refits[refits["fold"] == fold]
+        if refit.empty or int(refit.iloc[-1]["config_id"]) != int(best["config_id"]) or \
+                int(refit.iloc[-1]["best_iteration"]) != int(best["trees"]) - 1:
+            problems.append(f"fold {fold}: no refit with the chosen configuration {int(best['config_id'])}")
+        elif fold not in pred_folds:
+            problems.append(f"fold {fold}: refit predictions missing")
+    return problems
 
 
 STEPS = {"pooled": step_pooled, "summary": step_summary, "per_asset": step_per_asset, "check": step_check,
@@ -522,6 +579,35 @@ class Run:
     def cfg(self, config_id):
         return self._cfgs[config_id]
 
+    def fingerprint(self, df):
+        """What the fits in this folder depend on. Threads (n_jobs) and the machine are left out."""
+        cols = ["asset", "timestamp", *self.features, f"y_{self.H}"]
+        data = pd.util.hash_pandas_object(df.loc[self.usable, cols], index=False).to_numpy()
+        fp = {"protocol_version": PROTOCOL_VERSION, "xgboost_version": xgboost.__version__,
+              "fixed_params": {k: v for k, v in FIXED_PARAMS.items() if k != "n_jobs"},
+              "search": {"seed": SEARCH_SEED, "space": SEARCH_SPACE, "default": DEFAULT_TUNED,
+                         "max_trees": MAX_TREES, "early_stopping_rounds": EARLY_STOPPING_ROUNDS,
+                         "holdout": [INNER_HOLDOUT_FRACTION, INNER_HOLDOUT_MIN_DAYS]},
+              "H": self.H, "features": list(self.features), "use_tod": self.use_tod, "rows_rule": self.rows,
+              "usable_rows": int(self.usable.sum()), "data_hash": f"{int(data.sum(dtype=np.uint64)):016x}"}
+        return json.loads(json.dumps(fp, sort_keys=True))
+
+    def check_fingerprint(self, df):
+        """Refuse to reuse this folder's fits if they were made from different inputs."""
+        path = self.out_dir / "fingerprint.json"
+        current = self.fingerprint(df)
+        if path.exists():
+            saved = json.loads(path.read_text())
+            if saved != current:
+                changed = sorted(k for k in current.keys() | saved.keys() if saved.get(k) != current.get(k))
+                raise SystemExit(f"{self.out_dir} holds fits made from different inputs (changed: "
+                                 f"{', '.join(changed)}). Use a new --run-name, or delete that folder to start over.")
+        elif len(self.log.df):
+            raise SystemExit(f"{self.out_dir} holds fits but no fingerprint.json, so they cannot be checked. "
+                             "Use a new --run-name, or delete that folder to start over.")
+        else:
+            path.write_text(json.dumps(current, indent=2, sort_keys=True))
+
     def file_variant(self, internal, setup="pooled"):
         """Variant name in the prediction files: 'main' only for the plan's main result (pooled, shared45,
         complete rows). Per-stock models with the pooled settings are 'borrowed'; own-tuned ones 'own_tuned'."""
@@ -543,19 +629,28 @@ def main(argv=None):
     ap.add_argument("--steps", default=",".join(DEFAULT_STEPS), help=f"comma list from {list(STEPS)}")
     ap.add_argument("--features", default=MAIN[0], choices=list(FEATURE_SETS))
     ap.add_argument("--rows", default=MAIN[1], choices=ROW_RULES)
-    ap.add_argument("--n-configs", type=int, default=N_CONFIGS)
-    ap.add_argument("--folds", default=",".join(VALIDATION_FOLDS))
-    ap.add_argument("--check-assets", default=",".join(CHECK_ASSETS))
-    ap.add_argument("--run-name", default="dev")
-    ap.add_argument("--publish", action="store_true", help="also write the prediction files to member_c/preds/")
-    ap.add_argument("--smoke", action="store_true", help="2 configs, folds 1 and 3, TSLA and COIN only")
+    ap.add_argument("--n-configs", type=int, help=f"default {N_CONFIGS} (2 with --smoke)")
+    ap.add_argument("--folds", help="comma list, default 1,2,3,4 (1,3 with --smoke)")
+    ap.add_argument("--check-assets", help=f"default {','.join(CHECK_ASSETS)} (TSLA,COIN with --smoke)")
+    ap.add_argument("--run-name", help="default dev (smoke with --smoke)")
+    ap.add_argument("--publish", action="store_true", help="also write the main prediction file to member_c/preds/")
+    ap.add_argument("--smoke", action="store_true", help="defaults to 2 configs, folds 1 and 3, TSLA and COIN")
     args = ap.parse_args(argv)
+    smoke = {"n_configs": 2, "folds": "1,3", "check_assets": "TSLA,COIN", "run_name": "smoke"}
+    full = {"n_configs": N_CONFIGS, "folds": ",".join(VALIDATION_FOLDS), "check_assets": ",".join(CHECK_ASSETS),
+            "run_name": "dev"}
+    for name, default in (smoke if args.smoke else full).items():  # explicit options always win
+        if getattr(args, name) is None:
+            setattr(args, name, default)
     args.folds = args.folds.split(",")
     args.check_assets = args.check_assets.split(",")
-    if args.smoke:
-        args.n_configs, args.folds, args.check_assets, args.run_name = 2, ["1", "3"], ["TSLA", "COIN"], "smoke"
+    if not 1 <= args.n_configs <= N_CONFIGS:
+        raise SystemExit(f"--n-configs must be between 1 and {N_CONFIGS} (the protocol has {N_CONFIGS} configurations)")
     if args.publish and (args.smoke or args.n_configs != N_CONFIGS or tuple(args.folds) != VALIDATION_FOLDS):
-        raise SystemExit("--publish is only allowed for full runs: all 40 configurations and folds 1-4")
+        raise SystemExit(f"--publish is only allowed for full runs: all {N_CONFIGS} configurations and folds 1-4")
+    if args.publish and (args.features, args.rows) != MAIN:
+        raise SystemExit("--publish is only for the main result (--features shared45 --rows complete); "
+                         "extras stay in their run folder")
     if "test" in args.folds:
         raise SystemExit("July is the final test: run it only after the team freezes every model")
 
@@ -567,6 +662,7 @@ def main(argv=None):
     check_features(df, run.features)
     df["baseline"] = baseline_log_rv(df, run.H)  # log realized volatility of the past H minutes
     run.usable = usable_mask(df, run.H, run.features, complete=run.rows == "complete")
+    run.check_fingerprint(df)
     for step in args.steps.split(","):
         STEPS[step](df, run)
     print(f"done in {(time.perf_counter() - start) / 60:.1f} min (this command, including finished work skipped)")

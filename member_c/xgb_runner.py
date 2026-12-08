@@ -52,7 +52,7 @@ class Matrices:
 
 
 def _split(df, mask, H, profile, base_features):
-    rows = df[mask & df[f"target_valid_{H}"]]
+    rows = df[mask & df[f"target_valid_{H}"] & df[f"y_{H}"].notna()]  # y_H is NaN on zero-volatility rows
     parts = [rows[list(base_features)]]
     if profile is not None:
         parts.append(apply_tod_profile(rows, profile))
