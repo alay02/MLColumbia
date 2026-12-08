@@ -18,3 +18,6 @@ data/*.parquet
 
 # Pipeline run outputs (dev and smoke runs); final prediction files go to preds/
 member_c/results/runs/
+
+# Member B run outputs (large prediction files)
+member_b/outputs*/
