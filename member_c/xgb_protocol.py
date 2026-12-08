@@ -1,6 +1,6 @@
-"""Shared XGBoost tuning protocol (Member C), version 0.3: budget 40, stricter per-asset rule, defaults provisional.
+"""XGBoost tuning protocol (Member C), version 0.4: aligned with the team plan "One Model per Person" (7 Dec 2026).
 
-Every XGBoost model in the project imports its settings from here so results are comparable.
+Member C's XGBoost model (member_c/pipeline.py) takes its settings from here.
 See member_c/tuning_protocol.md for the rules and the reasoning behind each choice.
 
 Typical use (regression, one fold, one H):
@@ -26,7 +26,7 @@ import math
 import os
 import random
 
-PROTOCOL_VERSION = "0.3-provisional-defaults"
+PROTOCOL_VERSION = "0.4"
 
 # Seeds
 SEARCH_SEED = 4500            # draws the 40 configurations; same list for everyone
@@ -61,13 +61,13 @@ FIXED_PARAMS = {
     "n_jobs": N_JOBS,
 }
 
-# Overrides for Member A's top-decile classifier
+# Overrides for a top-decile classifier (planned for Member A before the revised plan; unused now)
 CLASSIFIER_OVERRIDES = {
     "objective": "binary:logistic",
     "eval_metric": "aucpr",   # early stopping then maximizes PR-AUC
 }
 
-# Provisional defaults (v0.1). Replaced in phase 2 by the fold-1, H=15 pooled winner.
+# Configuration 0 of the search: common defaults for tabular data. Fixed, so the 40 configurations never change.
 DEFAULT_TUNED = {
     "learning_rate": 0.05,
     "max_depth": 6,
@@ -147,6 +147,8 @@ def default_params(classifier=False):
 
 
 def inner_holdout_days(trading_days):
+    # Same rule as member_d.folds.inner_holdout_days, which the pipeline uses; kept here so this file
+    # needs only the standard library.
     """Split a training part's trading days into (fit_days, holdout_days).
 
     The holdout is the last 20% of days (at least 5). Splitting between days gives the

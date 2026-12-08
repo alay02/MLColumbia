@@ -1,28 +1,37 @@
 # XGBoost Tuning Protocol
 
-**Owner:** Member C · **Version:** 0.3 (budget confirmed at 40; stricter per-asset rule; default parameters still provisional) · **Code:** `member_c/xgb_protocol.py`
+**Owner:** Member C · **Version:** 0.4 (aligned with the team plan "One Model per Person", v1, 7 Dec 2026) · **Code:** `member_c/xgb_protocol.py`, run with `member_c/pipeline.py`
 
-Every XGBoost model in the project follows this protocol, so that differences between results come from the
-model setup or the features, not from how hard someone tuned. The default parameters are provisional until
-the pooled search on real data (phase 2); they will then be replaced as described in section 1.
+Under the revised team plan each member builds one model of a different type, and XGBoost is Member C's. This protocol says
+how that model is tuned. Everything the plan fixes for all five models (data, target, features, rows, folds, baseline,
+metrics, prediction files) is taken from the plan unchanged; this document only adds what is specific to XGBoost.
+
+**What changed in v0.4.** Before the plan, these settings were to be shared: B and E would reuse fixed default parameters and
+D would run the same search on pooled models with asset IDs. Now nobody else uses XGBoost, the main result is the pooled model
+only, and per-asset models are an optional extra. The search itself (sections 2-4) is unchanged.
 
 ---
 
 ## Part 1: The rules
 
-### 1. Who uses what
+### 1. What is run
 
-| Member | Model | What to use |
-|---|---|---|
-| A | XGBoost classifier | Full search (sections 3–4) with the classifier overrides in the code (`binary:logistic`, select on PR-AUC) |
-| B | Lasso-features → XGBoost (side experiment) | `DEFAULT_PARAMS`, no search; tree count still by early stopping |
-| C | Per-asset and plain pooled regression | Full search, pooled first, then the per-asset check (section 5) |
-| D | Pooled with asset IDs / normalization, and leave-one-asset-out | Full search, same 40 configurations and budget as C |
-| E | Ablation (4 feature sets) | `DEFAULT_PARAMS`, no search; tree count still by early stopping |
+**Main result** (plan Parts 1-2), separately for H = 5, 15 and 30:
 
-**Defaults, version 1.0 (phase 2):** the winner of the pooled search at H = 15 on **fold 1** (training January–February).
-Fold 1's data ends before every validation month, so B and E can use one fixed parameter set in all folds
-without any validation data having influenced it.
+| Item | Setting |
+|---|---|
+| Model | One pooled XGBoost regressor (`model = xgb`, `setup = pooled`, `variant = main`) on all 17 stocks |
+| Features | The shared 45: Haocheng's 19 price/volatility features + Alay's 26 trading-activity features, nothing else |
+| Rows | Valid target, all 45 features present (no filling), not a zero-volatility row (next or previous H minutes flat) |
+| Folds | Ben's `member_d/folds.py`: folds 1-4 for validation, July once at the end |
+| Tuning | Full search (sections 3-4) in every fold and every horizon |
+| Baseline, metrics | `log_rv_H`; RMSE (main), MAE, R² vs baseline, QLIKE, rank correlation, with the shared code |
+
+**Optional extras**, reported under their own variant names: per-asset models with the pooled settings (`borrowed`) and the
+four-stock check (`own_tuned`, section 5); the time-of-day z-scores added to the 45 (`shared45_tod`); keeping rows with missing
+features, which XGBoost can handle (`rows all`).
+
+`DEFAULT_TUNED` remains configuration 0 of the search. Nobody else uses it as a fixed parameter set any more.
 
 ### 2. Fixed settings (never tuned)
 
@@ -34,24 +43,25 @@ without any validation data having influenced it.
 | `gamma` (min split loss) | 0 |
 | Max trees / early stopping | 5,000 trees, stop after 100 rounds without improvement |
 | Threads | `n_jobs` fixed per machine and recorded in the log |
-| Missing values | Leave as NaN (XGBoost learns where they go). Replace ±inf with NaN. Do **not** fill with 0. |
-| Scaling | None for trees. Per-asset normalization only in D's setup. |
+| Missing values | The main result has none (complete rows only, as the plan requires). In the `rows all` extra they stay NaN (XGBoost learns where they go); never filled with 0. |
+| Scaling | None: trees split on thresholds, so rescaling changes nothing. |
 
 ### 3. Inner holdout (inside each fold's training part)
 
-1. Take the trading days in the fold's training part. The **last 20 %** of them (at least 5 days) are the inner holdout; the rest are the fit days.
+1. Take the trading days in the fold's training part. The **last 20 %** of them (at least 5 days) are the inner holdout; the rest are the fit days
+   (`inner_holdout_days` in `member_d/folds.py`, the same rule every member uses).
    Pooled models split on the calendar of all assets; per-asset models on that asset's own days.
 2. For each candidate configuration: train on fit days, early-stop on the holdout days, record holdout RMSE and the best tree count.
 3. Pick the configuration with the lowest holdout RMSE.
 4. **Refit** that configuration on the whole training part (fit + holdout days) with the tree count found in step 2 and no early stopping.
-5. Score the refit model on the fold's validation month with E's metric functions.
+5. Predict the fold's validation month and score it with the shared metric code (plan Part 1).
 
 The fold's validation month is **never** used to pick hyperparameter values or tree counts.
 
 ### 4. Search
 
 - **Random search, 40 configurations**, drawn once with seed 4500. Configuration 0 is always `DEFAULT_PARAMS`.
-- The **same 40 configurations** are used in every fold, horizon and setup (C's and D's).
+- The **same 40 configurations** are used in every fold, horizon and setup (main result and extras). The plan allows 10-40.
 - Ranges:
 
 | Parameter | Range | Sampling |
@@ -66,10 +76,14 @@ The fold's validation month is **never** used to pick hyperparameter values or t
 | `n_estimators` | not searched | early stopping, max 5,000 |
 
 - **Budget confirmed at 40 configurations** (timing run, 6 Dec 2026, `member_c/results/timing_pooled_H15.csv`).
-  On a 10-core laptop the full pooled search costs about 3 h per horizon with ~80 features (about 9 h for H = 5, 15, 30).
+  On a 10-core laptop the full pooled search cost about 3 h per horizon with ~80 features. The plan's table has 45 features
+  and about 10 % fewer rows (complete rows only), so expect roughly 2-3 h per horizon, 6-9 h for H = 5, 15, 30.
+  The plan allows tuning at H = 15 only and reusing the settings if time is short; we tune every horizon.
   Any later change to the budget applies to every setup at once, never to one setup only.
 
-### 5. Pooled first, then the per-asset check
+### 5. Optional extra: per-asset models and the four-stock check
+
+The plan makes per-stock models optional. If time allows, they are run as follows and reported as extras.
 
 1. Run the search on the plain pooled model for each fold and H.
 2. Per-asset models use the pooled winner for the same fold and H. Each asset still gets its own tree count from its own inner holdout.
@@ -106,8 +120,9 @@ when reporting the search (in the timing run only one slow, weak configuration d
 
 ### 8. July test
 
-Run the same procedure once on January–June: inner holdout = the last 20 % of those days (in June), refit, predict July.
-No changes after that run. August (6 assets) is reported separately if the team agrees.
+Only after the whole team agrees that every model is final: run the same procedure once on January–June (inner holdout = the
+last 20 % of those days, in June), refit, predict July. No changes after that run. Rows after 31 July are in no fold
+(only 6 of the 17 stocks have August data). The pipeline refuses the test fold until then.
 
 ---
 
@@ -144,8 +159,8 @@ With 40 random trials, the chance that at least one lands in the best 5 % of the
 We chose random search over Bayesian optimization (e.g. Optuna) because it is simpler to explain, runs in parallel, and is fully
 reproducible. Its trials are also spread evenly, so they double as data for the sensitivity analysis.
 
-**The same 40 configurations everywhere.** Question 3 compares per-asset, plain pooled and D's pooled-with-IDs models.
-If one setup got a bigger or luckier search, the comparison would measure tuning effort, not the setup. Fixed configurations and equal
+**The same 40 configurations everywhere.** The extras compare pooled with per-asset models, and the main results compare XGBoost
+with four other model types. If one setup got a bigger or luckier search, the comparison would measure tuning effort, not the setup. Fixed configurations and equal
 budgets remove that. Configuration 0 is the default, so the search can never end up worse than the default on the holdout.
 
 **Why 40 and not fewer.** The timing run estimates about 9 hours for the full pooled search over three horizons with the final
@@ -172,17 +187,30 @@ noisier, and an own search also picks the best of 40 tries on a small holdout, w
 own seed noise, and it must also be large enough to matter in practice (1 %). Tuning 17 models separately costs 17 searches; it should
 only be adopted when it clearly pays off.
 
-**Fold-1 defaults for B and E.** B and E use one parameter set in every fold. If it were tuned on later data, it would already have
-"seen" the validation months of earlier folds. Fold 1 ends in February, before every validation month.
+**Why the main result is pooled only, on 45 fixed features (v0.4).** This is the team's decision, so that five different model types
+are compared on identical inputs: any difference in the results table then comes from the model, not from what it was fed.
+A pooled model also has the most data, which matters most for a flexible model like XGBoost.
+
+**Why only complete rows, when XGBoost can handle NaN (v0.4).** For the main table every model must be trained and scored on
+the same rows. Ridge, the MLP and PCR can't take missing values, so the common rule is complete rows. Only about 8 % of rows per
+stock are lost (the first 30 minutes of each day), except TGP and USX, whose gaps in trading data remove most of their rows.
+Whether XGBoost gains from keeping those rows is tested in the `rows all` extra.
+
+**Zero-volatility rows (team rule, v0.4).** Where the price does not move for H minutes, y = log(1e-6) ≈ -13.8, about 7 below a typical
+value, so a handful of rows would dominate squared-error training and scoring. Dropping rows where the *previous* H minutes were flat
+uses information available at forecast time. Dropping rows where the *next* H minutes turn out flat uses the outcome: it is
+the same for every model, so the comparison stays fair, but the report should say that flat windows are excluded from the scores
+(about 0.4 % of rows at H = 5, two rows at H = 15, none at H = 30).
 
 **Seed noise.** `subsample` and `colsample_bytree` make training random. Measuring how much the score moves with the seed alone tells us
 which differences in the results table are real and which are noise.
 
 **NaN, not 0.** Rolling features are undefined at the start of a day or of an asset's history. Zero is a real value for volume
-(a minute with no trades), so filling with 0 would confuse "unknown" with "no activity". XGBoost handles NaN natively.
+(a minute with no trades), so filling with 0 would confuse "unknown" with "no activity". The main result avoids the question by
+using complete rows; the `rows all` extra leaves NaN to XGBoost.
 
-**No scaling.** Trees split on thresholds, so rescaling a feature changes nothing. Only D's setup normalizes per asset, and that is
-part of what is being tested.
+**No scaling.** Trees split on thresholds, so rescaling a feature changes nothing. (The plan asks for scaling only for models that
+need it: Ben's MLP and Ricky's PCR/PLS.)
 
 ---
 
@@ -201,7 +229,9 @@ part of what is being tested.
 
 ## Open items to confirm with the team
 
-1. **D:** your fold splitter puts the fold boundary between days, and the inner holdout here sits inside the training part it returns.
-2. **E:** whether QLIKE gets a bias correction when ŷ is converted back to variance.
-3. **A:** that classifier tuning uses PR-AUC on the inner holdout and handles class weights as a separate comparison (`scale_pos_weight`).
-4. ~~The 40-configuration budget~~ **Settled:** 40 configurations for every setup (timing run, 6 Dec 2026).
+1. ~~D: fold boundaries~~ **Settled:** Ben's `member_d/folds.py` (PR #2, merged 7 Dec 2026) splits between days; `check_folds` verifies it.
+2. **E (Ricky):** confirm the plan's metric definitions, in particular QLIKE computed on log errors as mean(exp(2e) - 2e - 1).
+3. ~~A: classifier tuning~~ No longer applies: Brant builds a random forest under the revised plan.
+4. ~~The 40-configuration budget~~ **Settled:** 40 configurations (timing run, 6 Dec 2026), within the plan's 10-40.
+5. **Team:** state in the report that zero-volatility windows are excluded from scoring (Part 2, "Zero-volatility rows").
+6. **A (Brant):** partial-window activity features with a coverage feature (80 % rule). Possible extra; not in the main result.

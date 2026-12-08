@@ -4,21 +4,23 @@ This file is written so that you, or an AI coding assistant working for you, can
 reading it first. Give your assistant this file. Everything below was run and checked on Brant's base table
 (release `data-v1`).
 
+**Team plan.** Since 7 Dec 2026 the team follows Haocheng's "One Model per Person" plan: every member builds one model type on
+the same 45 shared features, rows, folds (`member_d/folds.py`), baseline and metrics. Alay's model is pooled XGBoost (`xgb`).
+
 **What Alay provides**
 
 | Module | What it is | Who needs it |
 |---|---|---|
 | `member_c/base_table.py` | Loads Brant's base table with correct types; Parquet cache | Everyone |
-| `member_c/features_activity.py` | 26 trading-activity features + 4 time-of-day standardized volume features (fitted per fold) | Haocheng (Ridge/Lasso), Ricky (ablation), Ben (pooled XGBoost), Brant (classifier) |
-| `member_c/xgb_protocol.py` | Shared XGBoost settings: defaults, search space, 40 configurations, inner holdout, log columns | Everyone who trains XGBoost |
-| `member_c/tuning_protocol.md` | The tuning rules and the reasoning behind them | Read Part 1 |
+| `member_c/features_activity.py` | The 26 trading-activity features of the shared 45 (+ optional time-of-day z-scores, fitted per fold) | Everyone (part of the shared feature table) |
 | `member_c/check_activity_features.py` | Look-ahead and correctness checks for the activity features | Run after any change |
-| `member_c/xgb_runner.py` | Inner-holdout matrices (time-of-day profile fitted on the right rows), timed and logged search fits | Ben, Brant, anyone running the XGBoost search |
-| `member_c/standin_folds.py` | Temporary fold splitter with the `(fold, train_mask, val_mask)` interface. Replace with Ben's for reported results | Until Ben's splitter arrives |
+| `member_c/shared_setup.py` | The plan's common setup as Alay's code applies it: the 45 features, usable rows, zero-volatility rule, the five metrics | Reference; stand-in parts are replaced by Haocheng's shared code once merged |
+| `member_c/standin_price_vol.py` | Unchanged copy of Haocheng's `features_price_vol.py` (PR #1), until his module can be imported from the repo root | Nobody else: use Haocheng's |
+| `member_c/pipeline.py` | Alay's XGBoost model in one resumable command: search + refit per fold, self-check, hyperparameter and importance tables, prediction files | Anyone reading Alay's results |
+| `member_c/xgb_protocol.py`, `member_c/tuning_protocol.md` | XGBoost settings (search space, 40 configurations, seeds) and the reasoning behind them | Alay; reference for the report |
+| `member_c/xgb_runner.py` | Inner-holdout matrices (time-of-day profile fitted on the right rows), timed and logged search fits | Used by the pipeline |
+| `member_c/predictions.py` | Writes prediction files in the shared format (stand-in until Haocheng's `pred_io.py` is merged) | Used by the pipeline |
 | `member_c/time_pooled_fit.py`, `member_c/results/timing_pooled_H15.csv` | The timing run that set the search budget, and its per-fit log | Reference |
-| `member_c/pipeline.py` | Alay's tasks 4–5 in one resumable command: pooled search, per-asset models, four-stock check, seed-noise check, summary | Ben (same pattern for `pooled_id_norm`), anyone reading Alay's results |
-| `member_c/predictions.py` | Writes prediction files in Haocheng's format (stand-in until `pred_io.py` is shared) | Anyone writing predictions |
-| `member_c/standin_baseline.py` | Past-H realized volatility baseline used only in run summaries (stand-in for Ricky's) | Reference |
 
 ---
 
@@ -57,7 +59,7 @@ Source: Brant's `trade_data.csv.gz` (release `data-v1`) and his cleaning notes.
   - `0`: **assumed** no trade (a gap of at most 5 minutes, with a quote present and an earlier trade that day; `no_trade_assumed = True`);
   - `NaN`: **unknown** (`price_usable = False`). Never fill these with 0.
 - **Unknown minutes are concentrated in two assets:** TGP 22,134 minutes (42 %), USX 10,658 (21 %). BA, GS and UAL have about 780 each (whole missing days); everyone else is under 250.
-- **Targets:** `y_5`, `y_15`, `y_30` = log(RV + ε) with **ε = 1e-6, provisional** until the team settles Decision 1. Use only rows with `target_valid_H == True`.
+- **Targets:** `y_5`, `y_15`, `y_30` = log(RV + ε) with **ε = 1e-6** (the shared convention in the team plan). Use only rows with `target_valid_H == True`.
 - **Never use as features:** `rv_fwd_*`, `y_*`, `target_valid_*`, `source_edge_unavailable` (listed in `base_table.NOT_FEATURE_COLUMNS`). Always pick features from an explicit list, never "every column except y".
 - **Date ranges differ by asset:**
 
@@ -115,7 +117,7 @@ All windows are trailing, include minute t, and k ∈ {5, 15, 30}.
 - A k-minute feature is NaN for the first k−1 minutes of each day, because windows never cross days.
 - **Any unknown minute inside a window makes that window NaN.** A sum or share over a window with unknown minutes would understate activity.
 - Effect on rows with a valid 15-minute target: liquid assets are missing `_15` features on 3.7 % of rows and `_30` features on 7.7 %, all from the start of the day. TGP is missing `_15` features on 70 % of rows and USX on 53 %.
-- XGBoost handles NaN natively. **Linear models need their own NaN policy**, for example dropping those rows or adding missing-indicator columns. Haocheng and Ricky: decide this for Ridge and Lasso.
+- **Team rule (plan Part 1):** every model's main result uses only rows where the target and all 45 shared features are present, with no filling. At H = 15 that is 676,026 of 748,650 valid targets: about 8 % lost for most stocks (the first 30 minutes of each day), 77 % for USX and 86 % for TGP. Activity windows go missing on the same minutes as Haocheng's price windows, so they cost no extra rows.
 
 ### 4.2 Time-of-day standardized volume: fit per fold, on training rows only
 
@@ -164,6 +166,9 @@ Activity level is strongly related to future volatility. The time-of-day version
 
 ## 5. `member_c/xgb_protocol.py` (summary; the rules are in `tuning_protocol.md`)
 
+Under the team plan only Alay trains XGBoost, so this section is reference. The inner-holdout rule every member uses is
+`inner_holdout_days` in `member_d/folds.py` (identical to the one here).
+
 ```python
 from member_c.xgb_protocol import (sample_configs, search_params, refit_params, default_params,
                                    inner_holdout_days, CLASSIFIER_OVERRIDES, LOG_COLUMNS, PROTOCOL_VERSION)
@@ -174,22 +179,22 @@ from member_c.xgb_protocol import (sample_configs, search_params, refit_params, 
 | `sample_configs()` | The shared 40 configurations, seed 4500. Config 0 is the default. Use the same list everywhere |
 | `search_params(cfg, classifier=False)` | XGBRegressor/XGBClassifier kwargs for a search fit: 5,000 trees max, early stopping after 100 rounds |
 | `refit_params(cfg, best_iteration, classifier=False, seed=42)` | Kwargs for the refit on the whole training part: `best_iteration + 1` trees, no early stopping |
-| `default_params(classifier=False)` | For Haocheng's side experiment and Ricky's ablation (no search). Tree count is still chosen by early stopping |
+| `default_params(classifier=False)` | Configuration 0 only (no search). Tree count is still chosen by early stopping |
 | `inner_holdout_days(days)` | Split a training part's trading days into (fit days, holdout days): last 20 %, at least 5 days |
-| `CLASSIFIER_OVERRIDES` | Brant: `binary:logistic`, early stopping on `aucpr` |
+| `CLASSIFIER_OVERRIDES` | `binary:logistic`, early stopping on `aucpr` (unused under the revised plan) |
 | `LOG_COLUMNS` | Columns of the per-fit run log |
 
 Rules that every XGBoost run must follow:
 - Pick hyperparameters and tree counts on the inner holdout, **never** on the fold's validation month.
 - Refit on the whole training part with the chosen tree count, then predict the validation month.
-- Use `sample_configs()` unchanged. **The budget is 40 configurations for every setup** (confirmed by the timing run: about 3 h per horizon for the pooled search with ~80 features on a 10-core laptop).
-- Defaults are **provisional** (protocol v0.3). Final defaults come from the pooled search on fold 1 at H = 15.
+- Use `sample_configs()` unchanged. **The budget is 40 configurations for every setup** (confirmed by the timing run; within the plan's 10-40).
 
 ---
 
 ## 6. End-to-end example (tested on TSLA + NVDA, fold 1, H = 15)
 
-This is the pattern for one fold and one horizon. Replace the stand-in fold masks with Ben's fold splitter and write predictions with Haocheng's `pred_io.save_predictions`.
+This shows the mechanics of the search and refit with the activity features and the time-of-day profile, written out by hand.
+For real runs use `member_c/pipeline.py` (section 6b), which uses Ben's folds, the shared 45 features and the plan's row rules.
 
 ```python
 import numpy as np, pandas as pd
@@ -244,24 +249,36 @@ In the test (TSLA + NVDA, 2 configurations), each search fit took about 1 s and 
 
 ---
 
-## 6b. The pipeline for tasks 4–5 (`member_c/pipeline.py`)
+## 6b. Alay's model: `member_c/pipeline.py`
 
 ```bash
 uv run python -m member_c.pipeline --smoke
 ```
 
 ```bash
-uv run python -m member_c.pipeline --H 15
+uv run python -m member_c.pipeline --H 15 --publish
 ```
 
-- `--smoke` is a 2–3 minute check (2 configurations, folds 1 and 3, TSLA and COIN). The full run does all steps with the 40 configurations.
-- **Steps** (`--steps`): `pooled` (search + refit per fold), `per_asset` (17 stocks, borrowed pooled settings, own tree count), `check` (full search for TSLA, ASML, USX, COIN), `seeds` (seed noise of the pooled model and of each check stock), `summary`.
-- **Per-asset tuning rule (protocol v0.3):** own tuning wins for a stock only if it beats the borrowed settings by more than both 2 × that stock's seed noise and 1 % of the borrowed RMSE; per-asset tuning is adopted only if it wins for at least 2 of the 4 stocks.
-- **Resumable:** every fit is appended to `run_log.csv` as it finishes, so rerunning the same command skips finished work. Adding configurations later fits only the new ones.
-- **Outputs:** `member_c/results/runs/<run-name>/H<H>/` (git-ignored): `run_log.csv`, `summary.md`, `candidate_defaults.json`, prediction files in `preds/`. `--publish` also writes them to the shared `preds/` folder; it is refused for smoke runs or reduced budgets. July (`test`) is refused.
-- **Per-stock minimum data:** a stock gets its own model in a fold only with at least 10 training days and 2,000 training rows with a valid target (both proposals, until team decision 3). Skips are logged with the reason.
-- **Placeholders to swap:** `FOLD_SPLITTER` (Ben's splitter), `FEATURE_SETS` / `add_features` (other feature groups), `standin_baseline` (Ricky's baseline and metrics), `predictions.save_predictions` (Haocheng's `pred_io`).
-- **Do not read model quality from activity-only runs.** On their own, activity features score worse than the past-volatility baseline (R² ≈ −0.4) because they contain no volatility history. Adding only past 15-minute volatility as a feature lifts R² to +0.22. The full feature set is needed for real results.
+- **Main result (plan Parts 1-2), per horizon:** one pooled XGBoost on the shared 45 features, on rows with a valid target, all 45
+  features present and neither the next nor the previous H minutes flat. For each of folds 1-4 (Ben's `member_d/folds.py`): search the
+  40 configurations on the inner holdout, pick the lowest holdout RMSE, refit on all training days, predict the validation month.
+- **Default steps:** `pooled,summary`. Optional extras: `per_asset` (17 stocks with the pooled settings, variant `borrowed`),
+  `check` (own search for TSLA, ASML, USX, COIN, variant `own_tuned`), `seeds` (seed noise). Extra feature/row choices:
+  `--features shared45_tod`, `--rows all`. Each combination has its own output folder and variant name.
+- **Summary outputs** in `member_c/results/runs/<run-name>/<label>/H<H>/` (git-ignored), matching the plan's hand-in list (Part 3):
+  `self_check.csv` (rows, RMSE, MAE, R² vs baseline, QLIKE, rank correlation per fold and over folds 1-4, next to the baseline on the
+  same rows), `hyperparameters_tried.csv` and `hyperparameters_chosen.csv`, `feature_importance.csv` (share of total gain per feature,
+  mean over folds), `summary.md`, training time, and prediction files in `preds/`.
+- **`--publish`** writes the prediction files to `member_c/preds/` (`C_xgb_pooled_main_H{5,15,30}.parquet`), where the plan collects
+  them. It is refused for smoke runs, reduced budgets or a subset of folds. The test fold (July) is refused until the team freezes
+  every model.
+- **Resumable:** every fit is appended to `run_log.csv` as it finishes, so rerunning the same command skips finished work.
+- **Stand-ins until Haocheng's PR #1 is merged and importable from the repo root:** the price features
+  (`member_c/standin_price_vol.py`, an unchanged copy), the zero-volatility rule and the metrics (`member_c/shared_setup.py`) and the
+  prediction writer (`member_c/predictions.py`). They follow the plan's definitions and reproduce Haocheng's row counts exactly;
+  swap the imports when his code lands.
+- **Smoke run (2 configurations, folds 1 and 3, H = 15):** pooled XGBoost RMSE 0.280 vs baseline 0.332, R² vs baseline 0.29;
+  price/volatility features carry about 96 % of the total gain. A pipeline check, not a result.
 
 ## 7. Rules for AI assistants working in this repo
 
@@ -279,10 +296,10 @@ uv run python -m member_c.pipeline --H 15
 
 | Decision | Effect here | Led by |
 |---|---|---|
-| ε and QLIKE handling (Decision 1) | Changes `y_H`, so every number in section 4.4 and every model score | Brant and Ricky |
-| First 30 minutes of the day (Decision 2) | `_30` features are NaN until 9:59. XGBoost can still predict those rows; all models should be scored on the same rows | Everyone |
-| Minimum training data for a per-asset model (Decision 3) | Alay proposes 10 trading days (the inner holdout needs 5 + 5) | Everyone |
-| Brant's 5-minute fill limit for no-trade minutes | With a longer limit, TGP and USX would keep most of their rolling activity features | Brant |
-| XGBoost search budget | **Settled: 40 configurations for every setup** | Alay |
+| ε = 1e-6 | Brant proposed keeping it as the shared convention; the plan uses it | Brant and Ricky |
+| Metric definitions (QLIKE on log errors) | `regression_metrics` in `member_c/shared_setup.py` follows the plan's definitions | Ricky |
+| Zero-volatility rows | Dropped from training and scoring (plan); the report should say flat windows are excluded | Everyone |
+| Brant's 5-minute fill limit | Stays for now. Partial-window activity features with a coverage feature (Brant's 80 % proposal) would be an extra, not part of the 45 | Brant, Alay |
+| XGBoost search budget | **Settled: 40 configurations** | Alay |
 
 Questions: ask Alay (Member C).

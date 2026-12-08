@@ -13,7 +13,8 @@ What it measures:
   yet), and again with 50 extra random-noise columns as a stand-in for the ~80 features the final
   table will have. Noise columns cost the same to build histograms for; they are a cost proxy only.
 
-Uses the stand-in fold splitter; numbers are for budgeting, not results.
+Uses the team fold splitter (member_d/folds.py; the recorded run used an identical stand-in). Numbers are
+for budgeting, not results. Historical: run before the revised plan fixed the main table at 45 features.
 Writes member_c/results/timing_pooled_H15.csv (one row per fit, LOG_COLUMNS format plus a
 feature_set column) and prints a budget estimate.
 """
@@ -27,9 +28,9 @@ import pandas as pd
 
 from member_c.base_table import load_base_table
 from member_c.features_activity import ACTIVITY_FEATURES, add_activity_features
-from member_c.standin_folds import FOLDS, standin_folds
-from member_c.xgb_protocol import N_CONFIGS, inner_holdout_days, sample_configs
+from member_c.xgb_protocol import N_CONFIGS, sample_configs
 from member_c.xgb_runner import search_fit, search_matrices
+from member_d.folds import folds as team_folds, inner_holdout_days
 
 H = 15
 OUT = Path(__file__).resolve().parent / "results" / "timing_pooled_H15.csv"
@@ -52,7 +53,7 @@ def add_noise(df, n, seed=0):
 def fit_rows_per_fold(df):
     """Rows the search model trains on (fit days, valid H target) for every fold incl. July."""
     counts = {}
-    for name, train, _ in standin_folds(df["timestamp"], folds=tuple(FOLDS)):
+    for name, train, _ in team_folds(df["timestamp"], include_test=True):
         fit_days, _ = inner_holdout_days(df.loc[train, "session_date"])
         counts[name] = int((train & df["session_date"].isin(fit_days) & df[f"target_valid_{H}"]).sum())
     return counts
@@ -82,7 +83,7 @@ def main():
     fit_rows = fit_rows_per_fold(df)
     print("search-stage training rows per fold:", fit_rows, flush=True)
 
-    folds = {name: train for name, train, _ in standin_folds(df["timestamp"])}
+    folds = {name: train for name, train, _ in team_folds(df["timestamp"])}
     if args.pilot:
         plan = [("4", "activity_only", pick_configs()[:1])]
     else:

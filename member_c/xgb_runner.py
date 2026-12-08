@@ -2,10 +2,11 @@
 
 Handles, for one fold and one horizon:
 - the inner-holdout split of the training part (search stage) or the whole training part (refit stage);
-- fitting the time-of-day profile on exactly the rows the model is fitted on;
+- fitting the time-of-day profile on exactly the rows the model is fitted on (optional extra; the
+  main result uses the shared 45 features without it);
 - one search fit with early stopping, timed, returning a row for the run log.
 
-    mats = search_matrices(df, train_mask, H=15, base_features=ACTIVITY_FEATURES)
+    mats = search_matrices(df, train_mask, H=15, base_features=SHARED_FEATURES, use_tod=False)
     model, row = search_fit(cfg, mats, setup="pooled", fold="1", H=15)
 """
 
@@ -22,8 +23,8 @@ import xgboost
 from xgboost import XGBRegressor
 
 from member_c.features_activity import apply_tod_profile, fit_tod_profile
-from member_c.xgb_protocol import (FIXED_PARAMS, LOG_COLUMNS, PROTOCOL_VERSION, TUNED_NAMES,
-                                   inner_holdout_days, search_params)
+from member_c.xgb_protocol import FIXED_PARAMS, LOG_COLUMNS, PROTOCOL_VERSION, TUNED_NAMES, search_params
+from member_d.folds import inner_holdout_days  # the team's copy of the rule (same as xgb_protocol's)
 
 
 @functools.lru_cache(maxsize=1)
