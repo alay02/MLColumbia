@@ -113,15 +113,27 @@ def pcr_path_coefs(pca: PCA, Xs: np.ndarray, y: np.ndarray, ks) -> np.ndarray:
     return np.column_stack([V[:, :k] @ gamma[:k] for k in ks])
 
 
-class PathFit:
-    """Scaler plus PLS, PCR and OLS fitted once on one set of rows; predicts every k at once."""
+def make_scaler(X: np.ndarray, raw_mask=None) -> StandardScaler:
+    """StandardScaler fitted on X. Columns where raw_mask is True are centered only (scale_ set to 1)."""
+    scaler = StandardScaler().fit(X)
+    if raw_mask is not None:
+        raw_mask = np.asarray(raw_mask, dtype=bool)
+        assert raw_mask.shape == (X.shape[1],)
+        scaler.scale_ = np.where(raw_mask, 1.0, scaler.scale_)
+    return scaler
 
-    def __init__(self, X: np.ndarray, y: np.ndarray, models, ks=PATH_KS):
-        self.models, self.ks = tuple(models), tuple(ks)
-        assert self.ks[-1] == N_FEATURES, "the last path column must be k = 45 (OLS)"
+
+class PathFit:
+    """Scaler plus PLS, PCR and OLS fitted once on one set of rows; predicts every k = 1..p at once."""
+
+    def __init__(self, X: np.ndarray, y: np.ndarray, models, ks=None, raw_mask=None):
+        p = X.shape[1]
+        self.models = tuple(models)
+        self.ks = tuple(ks) if ks is not None else tuple(range(1, p + 1))
+        assert self.ks[-1] == p, "the last path column must be k = p (OLS)"
         self.seconds = {}
         t = time.perf_counter()
-        self.scaler = StandardScaler().fit(X)
+        self.scaler = make_scaler(X, raw_mask)
         Xs = self.scaler.transform(X)
         self.y_mean = float(y.mean())
         scale_s = time.perf_counter() - t
@@ -130,12 +142,12 @@ class PathFit:
         for m in self.models:
             t = time.perf_counter()
             if m == "pls":
-                fit = PLSRegression(n_components=N_FEATURES, scale=False).fit(Xs, y)
+                fit = PLSRegression(n_components=p, scale=False).fit(Xs, y)
                 self.coefs[m] = pls_path_coefs(fit, self.ks)
                 self.centers[m] = fit._x_mean
                 self.intercept_pls = float(np.ravel(fit.intercept_)[0])
             else:
-                fit = PCA(n_components=N_FEATURES, svd_solver="full", random_state=SEED).fit(Xs)
+                fit = PCA(n_components=p, svd_solver="full", random_state=SEED).fit(Xs)
                 self.coefs[m] = pcr_path_coefs(fit, Xs, y, self.ks)
                 self.centers[m] = fit.mean_
             self.fits[m] = fit
@@ -153,10 +165,10 @@ class PathFit:
         return out
 
 
-def fit_official(model: str, k: int, X: np.ndarray, y: np.ndarray):
+def fit_official(model: str, k: int, X: np.ndarray, y: np.ndarray, raw_mask=None):
     """A fresh sklearn fit with k components on all training rows; returns (predict function, seconds)."""
     t = time.perf_counter()
-    scaler = StandardScaler().fit(X)
+    scaler = make_scaler(X, raw_mask)
     Xs = scaler.transform(X)
     if model == "pls":
         est = PLSRegression(n_components=k, scale=False).fit(Xs, y)
@@ -450,6 +462,498 @@ def make_figures(paths: pd.DataFrame, extra: dict, models, horizons):
     return written
 
 
+# ---- stage 2: feature-set variants ------------------------------------------------------------------------
+#
+# Every variant is a separately named variant; the main result (stage 1, member_e/preds/) is never touched.
+# Extra features come from member_e.features_extra.add_extra_features, called on the full loaded table (complete
+# minute grid) before any row is dropped. All variants AND main are scored on the same "common rows": target and
+# every column of hist_cal_ix present. k grid 1..p for every variant and both models (k = p is OLS, selectable).
+
+STAGE2_DIR = RESULTS_DIR / "stage2"
+REPORT_DIR = HERE / "report"
+GROUP_ORDER = ("history", "tod", "close", "fomc")          # order the groups are appended in
+VARIANTS = ("main", "tod", "tod_close", "cal", "hist", "hist_cal", "hist_cal_ix",
+            "hist_cal_minus_history", "hist_cal_minus_tod", "hist_cal_minus_close", "hist_cal_minus_fomc",
+            "hist_cal_rawdummies")
+STAGE2_PLAN = {15: VARIANTS, 5: ("main", "hist_cal"), 30: ("main", "hist_cal")}
+FILE_VARIANT = {"main": "main_common"}  # results/preds/ already holds stage 1's E_*_main_H*.parquet
+LADDER = (("tod", "main"), ("tod_close", "tod"), ("cal", "tod_close"), ("hist", "main"),
+          ("hist_cal", "hist"), ("hist_cal", "cal"), ("hist_cal_ix", "hist_cal"), ("hist_cal", "main"))
+SLICE_VARIANTS = ("main", "cal", "hist_cal", "hist_cal_ix")
+PRACTICAL_K_TOL = 0.001
+
+
+def variant_groups(variant: str) -> list[str]:
+    """Extra feature groups (names from features_extra.feature_groups) a variant adds to the 45."""
+    full = list(GROUP_ORDER)
+    table = {"main": [], "tod": ["tod"], "tod_close": ["tod", "close"], "cal": ["tod", "close", "fomc"],
+             "hist": ["history"], "hist_cal": full, "hist_cal_ix": full + ["interaction"],
+             "hist_cal_rawdummies": full}
+    if variant.startswith("hist_cal_minus_"):
+        drop = variant.removeprefix("hist_cal_minus_")
+        assert drop in full, variant
+        return [g for g in full if g != drop]
+    return table[variant]
+
+
+def variant_columns(variant: str, H: int) -> list[str]:
+    from member_e.features_extra import feature_groups
+    groups = feature_groups(H)
+    cols = list(FEATURES)
+    for g in variant_groups(variant):
+        cols += groups[g]
+    assert len(set(cols)) == len(cols)
+    return cols
+
+
+def raw_dummy_mask(variant: str, cols) -> np.ndarray | None:
+    """hist_cal_rawdummies: the 0/1 columns (cal_tod_*, cal_fomc_*) are centered but not divided by their std."""
+    if variant != "hist_cal_rawdummies":
+        return None
+    return np.array([c.startswith(("cal_tod_", "cal_fomc_")) for c in cols])
+
+
+def load_stage2_data(horizons):
+    """Feature table + extra features (built on the full table, complete minute grid), then July/August dropped."""
+    from member_e.features_extra import add_extra_features
+    df = load_feature_table()
+    base = ["asset", "timestamp", "session_date", "minute_of_session", "ret", "ret_valid", "trade_open",
+            "trade_close", "close", *FEATURES, *[f"y_{h}" for h in horizons], *[f"log_rv_{h}" for h in horizons]]
+    df = df[list(dict.fromkeys(base))]
+    counts = {h: int((df[f"y_{h}"].notna() & df[FEATURES].notna().all(axis=1)).sum()) for h in horizons}
+    bad = {h: (counts[h], EXPECTED_ROWS[h]) for h in horizons if counts[h] != EXPECTED_ROWS[h]}
+    if bad:
+        raise SystemExit(f"usable row counts differ from the plan (found, expected): {bad}. Stopping.")
+    df = add_extra_features(df, horizons=HORIZONS)      # on the full grid, before any row is dropped
+    needed = set(base)
+    for h in horizons:
+        needed |= set(variant_columns("hist_cal_ix", h)) | {f"cal_fomc_in_window_{h}"}
+    df = df[[c for c in df.columns if c in needed]]
+    df = df[df["timestamp"] < pd.Timestamp(FIRST_DROPPED_DAY, tz=df["timestamp"].dt.tz)].reset_index(drop=True)
+    df["day"] = df["timestamp"].dt.normalize()
+    return df, counts
+
+
+def run_variants(df, H, variants, models, fold_names, log):
+    cols_all = variant_columns("hist_cal_ix", H)
+    y_ok = df[f"y_{H}"].notna().to_numpy()
+    main_ok = y_ok & df[FEATURES].notna().all(axis=1).to_numpy()
+    common = y_ok & df[cols_all].notna().all(axis=1).to_numpy()
+    assert not (common & ~main_ok).any()
+    info_cols = ["asset", "timestamp", "day", "minute_of_session", f"y_{H}", f"cal_fomc_in_window_{H}",
+                 "cal_fomc_after"]
+    rows = df.loc[common, info_cols].reset_index(drop=True)
+    rows["baseline"] = baseline_log_rv(df.loc[common], H).to_numpy()
+    X_all = df.loc[common, cols_all].to_numpy(dtype=np.float64)
+    y = rows[f"y_{H}"].to_numpy(dtype=np.float64)
+
+    # rows: common vs main's own rows, per fold (validation) and per stock (all of Jan-Jun)
+    row_info = {"lost_by_stock": pd.DataFrame({
+        "main_rows": pd.Series(main_ok).groupby(df["asset"].to_numpy()).sum(),
+        "common_rows": pd.Series(common).groupby(df["asset"].to_numpy()).sum()})}
+    row_info["lost_by_stock"]["lost"] = row_info["lost_by_stock"]["main_rows"] - row_info["lost_by_stock"]["common_rows"]
+    row_info["lost_by_stock"]["lost_days"] = [
+        df.loc[(df["asset"] == a).to_numpy() & main_ok & ~common, "day"].nunique()
+        for a in row_info["lost_by_stock"].index]
+    per_fold, sparsity, fomc_rows = [], [], []
+    main_ts = df.loc[main_ok, "timestamp"]
+    main_val = {f: int(v.sum()) for f, _, v in folds(main_ts)}
+
+    idx = {v: [cols_all.index(c) for c in variant_columns(v, H)] for v in variants}
+    preds, hyper, path_rows, pca_rows = [], [], [], []
+    extras = [c for c in cols_all if c not in FEATURES]
+    for fold, train, val in folds(rows["timestamp"]):
+        if fold not in fold_names:
+            continue
+        t_fold = time.perf_counter()
+        days = rows.loc[train, "day"].to_numpy()
+        fit_days, hold_days = inner_holdout_days(days)
+        inner_fit = train & rows["day"].isin(fit_days).to_numpy()
+        inner_hold = train & rows["day"].isin(hold_days).to_numpy()
+        per_fold.append({"horizon": H, "fold": fold, "main_val_rows": main_val[fold], "common_val_rows": int(val.sum()),
+                         "common_train_rows": int(train.sum()), "inner_fit_rows": int(inner_fit.sum()),
+                         "inner_holdout_rows": int(inner_hold.sum())})
+        Xtr_extra = X_all[np.ix_(train, [cols_all.index(c) for c in extras])]
+        for j, c in enumerate(extras):
+            v_ = Xtr_extra[:, j]
+            sd = v_.std()
+            sparsity.append({"horizon": H, "fold": fold, "column": c, "nonzero_share": float((v_ != 0).mean()),
+                             "mean": float(v_.mean()), "std": float(sd), "scale_factor_1_over_std": float(1 / sd)})
+        del Xtr_extra
+        for part, mask in (("train", train), ("validation", val)):
+            r = rows.loc[mask]
+            inwin = r[f"cal_fomc_in_window_{H}"] == 1
+            after = r["cal_fomc_after"] == 1
+            fomc_rows.append({"horizon": H, "fold": fold, "part": part,
+                              "fomc_days": int(r.loc[inwin | after, "day"].nunique()),
+                              "rows_in_window": int(inwin.sum()), "rows_after_14h": int(after.sum()),
+                              "fomc_dates": ", ".join(sorted(str(d.date()) for d in r.loc[inwin | after, "day"].unique()))})
+
+        out = rows.loc[val, ["asset", "timestamp", "day", "minute_of_session", f"cal_fomc_in_window_{H}"]].copy()
+        out["y"], out["baseline"], out["fold"] = y[val], rows.loc[val, "baseline"].to_numpy(), fold
+        for v in variants:
+            cols_v = variant_columns(v, H)
+            ix = idx[v]
+            # a column with no variation on the fold's training rows carries no information and makes k = p
+            # ill-defined (at H = 30 the target is missing after 15:29, so cal_tod_1530 and ix_tod_1530 are
+            # always 0): leave it out, and say so in the hyperparameter table
+            const = [c for c, j in zip(cols_v, ix)
+                     if np.ptp(X_all[inner_fit, j]) == 0 or np.ptp(X_all[train, j]) == 0]
+            if const:
+                keep = [(c, j) for c, j in zip(cols_v, ix) if c not in const]
+                cols_v, ix = [c for c, _ in keep], [j for _, j in keep]
+            raw = raw_dummy_mask(v, cols_v)
+            p = len(cols_v)
+            X_fit, X_hold = X_all[np.ix_(inner_fit, ix)], X_all[np.ix_(inner_hold, ix)]
+            search = PathFit(X_fit, y[inner_fit], models, raw_mask=raw)
+            p_hold = search.predict(X_hold)
+            del X_fit, X_hold
+            ols_hold = float(rmse(p_hold["ols"], y[inner_hold]))
+            sd = y[train].std()
+            X_tr, X_va = X_all[np.ix_(train, ix)], X_all[np.ix_(val, ix)]
+            ols_scaler = make_scaler(X_tr, raw)
+            ols = LinearRegression().fit(ols_scaler.transform(X_tr), y[train])
+            out[f"ols__{v}"] = ols.predict(ols_scaler.transform(X_va))
+            if "pcr" in models:
+                cum = np.cumsum(search.fits["pcr"].explained_variance_ratio_)
+                pca_rows.append({"horizon": H, "fold": fold, "variant": v, "p": p,
+                                 **{f"k_{int(q * 100)}pct": int(np.searchsorted(cum, q) + 1) for q in (0.8, 0.9, 0.99)}})
+            for m in models:
+                path = rmse(p_hold[m], y[inner_hold])
+                for k, a in zip(search.ks, path):
+                    path_rows.append({"model": m, "variant": v, "horizon": H, "fold": fold, "k": k, "inner_rmse": a,
+                                      "inner_rmse_ols": ols_hold})
+                j = int(np.argmin(path))
+                k_best = search.ks[j]
+                predict, refit_s = fit_official(m, k_best, X_tr, y[train], raw_mask=raw)
+                pred = predict(X_va)
+                out[f"{m}__{v}"] = pred
+                kp_vs_ols = float(np.max(np.abs(p_hold[m][:, -1] - p_hold["ols"])) / sd)
+                hyper.append({"model": m, "variant": v, "horizon": H, "fold": fold, "p": p, "k_grid": f"1-{p}",
+                              "dropped_constant": ", ".join(const),
+                              "scaling": "std, 0/1 columns centered only" if raw is not None else "std (all columns)",
+                              "k": k_best, "inner_rmse": float(path[j]), "inner_rmse_ols": ols_hold,
+                              "val_rmse": float(rmse(pred, y[val])), "train_rows": int(train.sum()),
+                              "search_fit_s": search.seconds[m], "refit_s": refit_s, "kp_vs_ols_maxdiff": kp_vs_ols})
+                log(f"  H={H} fold {fold} {v:24s} {m.upper()}: p={p} k={k_best:2d} inner {path[j]:.4f} "
+                    f"(OLS {ols_hold:.4f}) val {rmse(pred, y[val]):.4f}  search {search.seconds[m]:.1f}s "
+                    f"refit {refit_s:.1f}s  k=p-vs-OLS {kp_vs_ols:.1e}")
+            del X_tr, X_va, search, p_hold
+        preds.append(out)
+        log(f"  H={H} fold {fold}: {time.perf_counter() - t_fold:.0f}s, {len(variants)} variants, "
+            f"peak RSS {peak_gb():.2f} GB")
+    row_info["per_fold"] = pd.DataFrame(per_fold)
+    return (pd.concat(preds, ignore_index=True), pd.DataFrame(hyper), pd.DataFrame(path_rows),
+            pd.DataFrame(pca_rows), pd.DataFrame(sparsity), pd.DataFrame(fomc_rows), row_info)
+
+
+def variant_metrics(scored, H, variants, models):
+    rows = []
+    groups = [*sorted(scored.groupby("fold")), ("1-4" if scored["fold"].nunique() == 4 else "all", scored)]
+    for fold, part in groups:
+        b = regression_metrics(part["y"], part["baseline"], part["baseline"], asset=part["asset"])
+        rows.append({"model": "baseline", "variant": "-", "fold": fold, **_pick(b)})
+        for v in variants:
+            for m in (*models, "ols"):
+                r = regression_metrics(part["y"], part[f"{m}__{v}"], part["baseline"], asset=part["asset"])
+                rows.append({"model": m, "variant": v, "fold": fold, **_pick(r)})
+    out = pd.DataFrame(rows)
+    out.insert(0, "horizon", H)
+    return out
+
+
+def _pick(r):
+    return {"n": int(r["n"]), "rmse": r["rmse"], "mae": r["mae"], "r2_vs_baseline": r["r2_vs_baseline"],
+            "qlike": r["qlike"], "bias": r["bias"], "rank_corr_within_stock": r["rank_corr_within_asset"]}
+
+
+def compare(scored, a, b, model, H, fomc_note):
+    """Variant a vs variant b for one model: delta RMSE (a - b), folds where a is better, DM t on daily MSE."""
+    from member_b.metrics import dm_test
+    ea, eb = scored["y"] - scored[f"{model}__{a}"], scored["y"] - scored[f"{model}__{b}"]
+    d_rmse = float(np.sqrt((ea ** 2).mean()) - np.sqrt((eb ** 2).mean()))
+    better = sum(np.sqrt((ea[g.index] ** 2).mean()) < np.sqrt((eb[g.index] ** 2).mean())
+                 for _, g in scored.groupby("fold"))
+    dm = dm_test(ea ** 2, eb ** 2, scored["day"].to_numpy())
+    if np.max(np.abs(ea - eb)) < 1e-9:   # same forecasts up to rounding (OLS ignores column scaling): no test
+        dm["t"] = np.nan
+    fomc_in = "fomc" in set(variant_groups(a)) ^ set(variant_groups(b))
+    return {"horizon": H, "model": model, "variant": a, "vs": b, "rmse": float(np.sqrt((ea ** 2).mean())),
+            "rmse_vs": float(np.sqrt((eb ** 2).mean())), "delta_rmse": d_rmse,
+            "folds_better": f"{better}/{scored['fold'].nunique()}", "dm_t": dm["t"], "dm_days": dm["days"],
+            "fomc_note": fomc_note if fomc_in else ""}
+
+
+def slices(scored, H, variants, models):
+    m = scored["minute_of_session"]
+    masks = {f"(a) window reaches 15:50 (t >= {clock_label(380 - H)})": m >= 380 - H,
+             f"(b) FOMC release in window (cal_fomc_in_window_{H} = 1)": scored[f"cal_fomc_in_window_{H}"] == 1,
+             "(c) forecasts made 10:00-10:59": (m >= 30) & (m <= 89)}
+    rows = []
+    for name, mask in masks.items():
+        part = scored[mask.to_numpy()]
+        n_days = int(part["day"].nunique())
+        cands = [("baseline", "-", "baseline")] + [(mm, v, f"{mm}__{v}") for v in variants if v in SLICE_VARIANTS
+                                                   for mm in (*models, "ols")]
+        for mm, v, col in cands:
+            e = part["y"] - part[col]
+            rows.append({"horizon": H, "slice": name, "model": mm, "variant": v, "n": len(part), "days": n_days,
+                         "bias": float(e.mean()) if len(part) else np.nan,
+                         "rmse": float(np.sqrt((e ** 2).mean())) if len(part) else np.nan})
+    return pd.DataFrame(rows)
+
+
+def clock_label(minute):
+    t = 570 + int(minute)
+    return f"{t // 60}:{t % 60:02d}"
+
+
+def practical_k(paths, hyper):
+    rows = []
+    for (m, v, H), g in paths.groupby(["model", "variant", "horizon"], sort=False):
+        mean = g.groupby("k")["inner_rmse"].mean()
+        ols = g.drop_duplicates("fold")["inner_rmse_ols"].mean()
+        ok = mean.index[mean.to_numpy() <= ols + PRACTICAL_K_TOL]
+        h = hyper[(hyper["model"] == m) & (hyper["variant"] == v) & (hyper["horizon"] == H)].sort_values("fold")
+        rows.append({"model": m, "variant": v, "horizon": H, "p": int(g["k"].max()),
+                     "practical_k": int(ok.min()), "chosen_k_folds_1_4": " / ".join(str(k) for k in h["k"]),
+                     "ols_inner_rmse_mean": ols, "inner_rmse_at_practical_k": float(mean[ok.min()])})
+    return pd.DataFrame(rows)
+
+
+CAVEATS = """## Caveats
+
+- Sparse and 0/1 columns are standardized like every other column (except in `hist_cal_rawdummies`), which gives a
+  rare dummy a full unit of variance and changes PCA's ordering of components. Per-column nonzero shares and scale
+  factors: `sparsity.md`. Effect of not standardizing the dummies: `hist_cal` vs `hist_cal_rawdummies` in
+  `practical_k.md` and `variants_H15.md`.
+- FOMC effects rest on very few events (one statement day per validation month at most): `fomc.md`. Every comparison
+  that adds or removes the fomc group is annotated with the validation FOMC days and rows it rests on.
+- `cal_close_overlap_H` is nonzero only in the last minutes before the close (`sparsity.md`): judge it on slice (a)
+  in `slices_H*.md`, not on overall RMSE.
+- History features drop each stock's first trading day: all variants and main are scored on the same common rows
+  (per-stock rows lost: `rows.md`).
+- Validation numbers are for reporting only; no variant or k was chosen on them.
+"""
+
+
+def check_lookahead_all(log):
+    """features_extra.check_no_lookahead on the full loaded table (all stocks, all months)."""
+    import contextlib
+    import io
+    from member_e.features_extra import check_no_lookahead
+    df = load_feature_table()
+    cols = ["asset", "timestamp", "session_date", "minute_of_session", "ret", "ret_valid", "trade_open",
+            "trade_close", "close"]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        check_no_lookahead(df[cols].reset_index(drop=True))
+    msg = buf.getvalue().strip()
+    log(f"check_no_lookahead (all 17 stocks, full table; covers every cal_/hist_/tick_/ix_ column): {msg}")
+    return msg
+
+
+def make_variant_figure(paths, H=15):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    show = [v for v in ("main", "hist", "hist_cal", "hist_cal_rawdummies") if v in set(paths["variant"])]
+    if not show or H not in set(paths["horizon"]):
+        return None
+    p = paths[paths["horizon"] == H]
+    fig, axes = plt.subplots(1, len(show), figsize=(4.2 * len(show), 4), sharey=True, squeeze=False)
+    lo = p.groupby(["model", "variant", "k"])["inner_rmse"].mean().min()
+    for ax, v in zip(axes[0], show):
+        _style(ax)
+        for m in ("pls", "pcr"):
+            g = p[(p["model"] == m) & (p["variant"] == v)]
+            if g.empty:
+                continue
+            for _, gf in g.groupby("fold"):
+                ax.plot(gf["k"], gf["inner_rmse"], color=COLORS[m], alpha=0.15, linewidth=1)
+            mean = g.groupby("k")["inner_rmse"].mean()
+            ax.plot(mean.index, mean.values, color=COLORS[m], linewidth=2, label=m.upper())
+        ols = p[p["variant"] == v].drop_duplicates("fold")["inner_rmse_ols"].mean()
+        ax.axhline(ols, color=COLORS["ols"], linestyle="--", linewidth=1, label="OLS (k = p), mean")
+        ax.axhline(ols + PRACTICAL_K_TOL, color=COLORS["ols"], linestyle=":", linewidth=0.8,
+                   label="OLS + 0.001 (practical k)")
+        ax.set_ylim(lo - 0.003, lo + 0.05)
+        ax.set_title(f"{v} (p = {int(p[p['variant'] == v]['k'].max())})", color=INK, fontsize=10)
+        ax.set_xlabel("number of components k", color=INK2, fontsize=9)
+    axes[0, 0].set_ylabel("inner-holdout RMSE\n(mean over folds 1-4; faint: each fold)", color=INK2, fontsize=9)
+    axes[0, 0].legend(frameon=False, fontsize=7.5, loc="upper right")
+    fig.suptitle(f"H = {H}: inner-holdout RMSE against k, PLS vs PCR, by feature set", color=INK, fontsize=11)
+    fig.tight_layout()
+    name = f"variants_rmse_vs_k_H{H}.png"
+    fig.savefig(FIGURES_DIR / name, dpi=150)
+    plt.close(fig)
+    return name
+
+
+def main_stage2(args, log, command, start):
+    models = MODELS if args.model == "both" else (args.model,)
+    plan = {H: tuple(args.variants) if args.variants else STAGE2_PLAN[H] for H in sorted(set(args.horizons))}
+    for H, vs in plan.items():
+        bad = [v for v in vs if v not in VARIANTS]
+        if bad:
+            raise SystemExit(f"unknown variants {bad}")
+        if "hist_cal_rawdummies" in vs and H != 15:
+            raise SystemExit("hist_cal_rawdummies is an H = 15 robustness check only")
+    full = args.variants is None and tuple(args.folds) == VALIDATION_FOLDS and set(plan) == set(HORIZONS)
+    out = Path(args.out).resolve() if args.out != str(RESULTS_DIR) else STAGE2_DIR
+    (out / "preds").mkdir(parents=True, exist_ok=True)
+    lookahead = check_lookahead_all(log) if full else "(not run: partial run)"
+    df, counts = load_stage2_data(sorted(plan))
+    log(f"loaded with extra features: usable 45-feature rows {counts} (match the plan); {len(df):,} rows before "
+        f"July; {time.perf_counter() - start:.0f}s, peak RSS {peak_gb():.2f} GB")
+    res = {k: [] for k in ("metrics", "hyper", "paths", "pca", "sparsity", "fomc", "ladder", "slices", "per_fold",
+                           "lost")}
+    pred_files = []
+    for H, vs in plan.items():
+        t_h = time.perf_counter()
+        scored, hyper, paths, pca, spars, fomc, row_info = run_variants(df, H, vs, models, args.folds, log)
+        n_eda = 426_000
+        if H == 15 and full and abs(len(scored) - n_eda) / n_eda > 0.02:
+            raise SystemExit(f"H=15 common validation rows {len(scored):,} are more than 2% from the EDA's ~426k")
+        res["hyper"].append(hyper)
+        res["paths"].append(paths)
+        res["pca"].append(pca)
+        res["sparsity"].append(spars)
+        res["fomc"].append(fomc)
+        res["per_fold"].append(row_info["per_fold"])
+        res["lost"].append(row_info["lost_by_stock"].reset_index(names="asset").assign(horizon=H))
+        res["metrics"].append(variant_metrics(scored, H, vs, models))
+        fv = fomc[fomc["part"] == "validation"]
+        fomc_note = (f"FOMC: {int(fv['fomc_days'].sum())} validation days, {int(fv['rows_in_window'].sum()):,} "
+                     f"in-window rows, {int(fv['rows_after_14h'].sum()):,} after-14:00 rows; effect estimated "
+                     f"from {int(fv['fomc_days'].sum())} events")
+        comps = [(a, b) for a, b in LADDER if a in vs and b in vs]
+        comps += [(f"hist_cal_minus_{g}", "hist_cal") for g in GROUP_ORDER if f"hist_cal_minus_{g}" in vs]
+        comps += [("hist_cal_rawdummies", "hist_cal")] if "hist_cal_rawdummies" in vs else []
+        for a, b in comps:
+            for m in (*models, "ols"):
+                res["ladder"].append(compare(scored, a, b, m, H, fomc_note))
+        res["slices"].append(slices(scored, H, vs, models))
+        for m in models:
+            for v in vs:
+                p = scored[["asset", "timestamp", "fold"]].assign(
+                    horizon=H, model=m, setup="pooled", variant=FILE_VARIANT.get(v, v), y_pred=scored[f"{m}__{v}"])
+                p = validate_predictions(p)
+                lo_, hi_ = (pd.Timestamp(d, tz="America/New_York") for d in ("2021-03-01", FIRST_DROPPED_DAY))
+                if (~p["timestamp"].between(lo_, hi_, inclusive="left")).any() or not np.isfinite(p["y_pred"]).all():
+                    raise SystemExit(f"{m} {v} H={H}: timestamps outside March-June 2021 or non-finite predictions")
+                save_predictions(p, out / "preds", member="E")
+                pred_files.append(out / "preds" / f"E_{m}_pooled_{FILE_VARIANT.get(v, v)}_H{H}.parquet")
+        log(f"H={H} done in {time.perf_counter() - t_h:.0f}s ({len(vs)} variants)")
+        del scored
+
+    tables = {k: pd.concat(v, ignore_index=True) for k, v in res.items() if v and not isinstance(v[0], dict)}
+    tables["ladder"] = pd.DataFrame(res["ladder"])
+    tables["practical_k"] = practical_k(tables["paths"], tables["hyper"])
+    for k, t in tables.items():
+        t.to_csv(out / f"{k}.csv", index=False)
+    fig = None if args.no_figures else make_variant_figure(tables["paths"])
+    total = time.perf_counter() - start
+    if full:
+        write_stage2_reports(tables, plan, lookahead, command, total, fig)
+    with open(out / "run_log.txt", "w") as f:
+        f.write(f"{command}\n")
+    log(f"stage 2 done in {total / 60:.1f} min, peak RSS {peak_gb():.2f} GB; outputs in {out}")
+    return tables, pred_files
+
+
+def write_stage2_reports(t, plan, lookahead, command, total, fig):
+    import numpy, scipy, shutil
+    REPORT_DIR.mkdir(exist_ok=True)
+    head = (f"Command: `{command}` (run from the repo root). Stage 2 total runtime {total / 60:.1f} min, peak memory "
+            f"(max RSS) {peak_gb():.2f} GB. python {platform.python_version()}, scikit-learn {sklearn.__version__}, "
+            f"numpy {numpy.__version__}, scipy {scipy.__version__}.  \n"
+            f"Variants run: " + "; ".join(f"H = {H}: {', '.join(vs)}" for H, vs in plan.items())
+            + ". At H = 5 and H = 30 only main and hist_cal were run (as planned).  \n"
+            "All numbers are validation months (folds 1-4), every variant and main on the same common rows "
+            "(target and every hist_cal_ix column present). k grid 1..p for every variant and both models "
+            "(k = p is OLS and selectable); k chosen on the inner holdout only. Columns that are constant on a "
+            "fold's training rows are left out (only cal_tod_1530 and ix_tod_1530 at H = 30, where no row after "
+            "15:29 has a target), so p is 62 for hist_cal at H = 30 (cal_tod_1530 dropped).")
+    hyper = t["hyper"]
+    for H, vs in plan.items():
+        m = t["metrics"][t["metrics"]["horizon"] == H].drop(columns="horizon")
+        L = [f"# Variants, H = {H}", "", head, "", CAVEATS, "## Folds 1-4 pooled", "",
+             md_table(m[m["fold"].isin(["1-4", "all"])].drop(columns="fold")), ""]
+        for fold in sorted(set(m["fold"]) - {"1-4", "all"}):
+            L += [f"## Fold {fold}", "", md_table(m[m["fold"] == fold].drop(columns="fold")), ""]
+        (REPORT_DIR / f"variants_H{H}.md").write_text("\n".join(L))
+
+        lad = t["ladder"][t["ladder"]["horizon"] == H].drop(columns="horizon")
+        is_loo = lad["variant"].str.startswith("hist_cal_minus_") | (lad["variant"] == "hist_cal_rawdummies")
+        L = [f"# Ladder and leave-one-out, H = {H}", "", head, "", CAVEATS,
+             "delta_rmse = RMSE(variant) - RMSE(vs), negative = variant better. folds_better = folds where the "
+             "variant's RMSE is lower. dm_t = Diebold-Mariano t on daily mean squared-error differences "
+             "(member_b.metrics.dm_test, Newey-West, 5 day lags), negative = variant better; left empty where the "
+             "two forecasts are identical up to rounding (OLS does not depend on column scaling). "
+             "hist_cal vs main is the full step at every horizon. hist_cal_minus_history has the same columns as "
+             "cal (in another order), so their results coincide.", "",
+             "## Ladder (each rung vs the rung before it)", "",
+             md_table(lad[~is_loo].drop(columns="fomc_note")), "",
+             "## Leave one group out of hist_cal (and the dummy-scaling check)", "",
+             md_table(lad[is_loo].drop(columns="fomc_note")), "", "## FOMC annotations", ""]
+        notes = lad[lad["fomc_note"] != ""].drop_duplicates(["variant", "vs"])
+        L += [f"- {r.variant} vs {r.vs}: {r.fomc_note}." for r in notes.itertuples()] or ["(none)"]
+        (REPORT_DIR / f"ladder_H{H}.md").write_text("\n".join(L) + "\n")
+
+        sl = t["slices"][t["slices"]["horizon"] == H].drop(columns="horizon")
+        L = [f"# Slices, H = {H}", "", head, "", CAVEATS,
+             "bias = mean of (y_true - y_pred): positive = forecasts too low. days = distinct trading days in the slice.",
+             ""]
+        for name, g in sl.groupby("slice", sort=False):
+            L += [f"## {name}", "", md_table(g.drop(columns="slice")), ""]
+        (REPORT_DIR / f"slices_H{H}.md").write_text("\n".join(L))
+
+    pk = t["practical_k"]
+    pca = t["pca"]
+    pca_cmp = pca[pca["variant"].isin(["main", "hist_cal", "hist_cal_rawdummies"])]
+    L = ["# Practical k", "", head, "",
+         f"practical_k = the smallest k whose inner-holdout RMSE (mean over folds 1-4) is within {PRACTICAL_K_TOL} of "
+         "that variant's OLS inner-holdout RMSE (mean over folds). chosen_k = the k picked per fold (minimum "
+         "inner-holdout RMSE).", "", md_table(pk), "",
+         "## PCA: components needed for 80 / 90 / 99% of the feature variance (inner-fit rows, per fold)", "",
+         "For hist_cal_rawdummies the 0/1 columns are not divided by their std, so 'feature variance' mixes "
+         "standardized columns with raw dummies.", "", md_table(pca_cmp), ""]
+    (REPORT_DIR / "practical_k.md").write_text("\n".join(L))
+
+    sp = t["sparsity"]
+    L = ["# Sparsity of the extra columns (training rows of each fold, common rows)", "",
+         "nonzero_share = share of training rows where the column is not 0. scale_factor = 1/std, the factor "
+         "StandardScaler multiplies the (centered) column by (not applied to cal_tod_* and cal_fomc_* in "
+         "hist_cal_rawdummies).", ""]
+    for H in sorted(set(sp["horizon"])):
+        L += [f"## H = {H}", "", md_table(sp[sp["horizon"] == H].drop(columns="horizon"), floats="{:.4g}"), ""]
+    (REPORT_DIR / "sparsity.md").write_text("\n".join(L))
+    fo = t["fomc"]
+    (REPORT_DIR / "fomc.md").write_text("\n".join([
+        "# FOMC events per fold (common rows)", "",
+        "fomc_days = FOMC statement days with at least one row flagged; rows_in_window = rows with "
+        "cal_fomc_in_window_H = 1 (the 14:00 release falls in the next H minutes); rows_after_14h = rows with "
+        "cal_fomc_after = 1. Statement days Jan-Jun 2021: 27 Jan, 17 Mar, 28 Apr, 16 Jun.", "",
+        md_table(fo), ""]))
+    pf, lost = t["per_fold"], t["lost"]
+    L = ["# Rows", "", "Common rows = target and every hist_cal_ix column present (a subset of main's own rows: "
+         "target and all 45 features). Validation rows per fold:", "", md_table(pf), "",
+         "Rows lost per stock (January-June, all rows the models use), main's rows minus common rows:", ""]
+    for H in sorted(set(lost["horizon"])):
+        g = lost[lost["horizon"] == H].drop(columns="horizon")
+        tot = pd.DataFrame([{"asset": "total", "main_rows": g["main_rows"].sum(), "common_rows": g["common_rows"].sum(),
+                             "lost": g["lost"].sum(), "lost_days": g["lost_days"].sum()}])
+        L += [f"## H = {H}", "", md_table(pd.concat([g, tot], ignore_index=True)), ""]
+    L += ["## check_no_lookahead", "", f"`{lookahead}`", ""]
+    (REPORT_DIR / "rows.md").write_text("\n".join(L))
+    hyper.to_csv(REPORT_DIR / "hyperparameters_variants.csv", index=False)
+    for src, dst in ((RESULTS_DIR / "summary.md", "stage1_summary.md"),
+                     (RESULTS_DIR / "hyperparameters.csv", "stage1_hyperparameters.csv")):
+        if src.exists():
+            shutil.copy(src, REPORT_DIR / dst)
+
+
 # ---- main ------------------------------------------------------------------------------------------------
 
 
@@ -465,7 +969,22 @@ def main(argv=None):
     ap.add_argument("--out", default=str(RESULTS_DIR), help="run outputs (default member_e/results)")
     ap.add_argument("--no-figures", action="store_true")
     ap.add_argument("--publish", action="store_true", help="write the PLS hand-in files to member_e/preds/")
+    ap.add_argument("--stage2", action="store_true",
+                    help="feature-set variants (H=15 all variants, H=5/30 main and hist_cal); outputs in "
+                         "member_e/results/stage2/ and member_e/report/; never publishes")
+    ap.add_argument("--variants", nargs="+", help="stage 2 only: run just these variants (partial run, no report)")
     args = ap.parse_args(argv)
+    if args.stage2:
+        if args.publish:
+            raise SystemExit("--publish is for the main result only; stage 2 variants are never published")
+        np.random.seed(SEED)
+        start = time.perf_counter()
+        command = "uv run python -m member_e.pipeline " + " ".join(shlex.quote(a) for a in (argv or sys.argv[1:]))
+        print(command, flush=True)
+        main_stage2(args, lambda msg: print(msg, flush=True), command, start)
+        return
+    if args.variants:
+        raise SystemExit("--variants needs --stage2")
     models = MODELS if args.model == "both" else (args.model,)
     horizons = sorted(set(args.horizons))
     full_run = tuple(args.folds) == VALIDATION_FOLDS and "pls" in models
@@ -591,7 +1110,8 @@ def write_summary(out, command, models, horizons, fold_names, counts, checks, re
           md_table(hyper[["model", "horizon", "fold", "refit_vs_path_maxdiff", "k45_vs_ols_maxdiff_holdout",
                           "k45_vs_ols_maxdiff_val"]], floats="{:.1e}"), "",
           "## Prediction files (SHA-256)", ""]
-    L += [f"- `{p.relative_to(HERE.parent)}` {sha256(p)}" for p in [*files.values(), *published]]
+    L += [f"- `{p.relative_to(HERE.parent) if p.is_relative_to(HERE.parent) else p}` {sha256(p)}"
+          for p in [*files.values(), *published]]
     L += ["", "Figures: " + ", ".join(f"`member_e/figures/{f}`" for f in figs), "", "## Log", "", "```",
           *lines_log, "```", ""]
     (out / "summary.md").write_text("\n".join(L))

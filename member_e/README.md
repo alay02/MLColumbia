@@ -10,3 +10,20 @@ Pooled over all stocks, the 45 shared features, H = 5 / 15 / 30, folds 1-4. One 
 - `figures/`: `pls_*.png` from the pipeline; `eda_*.png` from `eda.ipynb`.
 
 PCR grid widened from 1-30 to 1-45 because the chosen k sat at the upper edge in 7 of 12 fold-horizon cases; PLS grid unchanged.
+
+## Variants (Stage 2)
+
+    uv run python -m member_e.pipeline --stage2
+
+Runs every feature-set variant at H = 15 (main re-scored, tod, tod_close, cal, hist, hist_cal, hist_cal_ix, the four
+hist_cal leave-one-group-out variants, hist_cal_rawdummies) and main + hist_cal at H = 5 and 30, both models. Extra
+features come from `features_extra.add_extra_features` on the full table; all variants and main are scored on the
+same common rows (target and every hist_cal_ix column present). k grid 1..p per variant (k = p is OLS, selectable).
+
+Scaling: StandardScaler on every column, as in Stage 1. `hist_cal_rawdummies` (H = 15 only) centers the 0/1 columns
+(`cal_tod_*`, `cal_fomc_*`) without dividing by their std, as a robustness check.
+
+Reports in `member_e/report/`: `variants_H*.md`, `ladder_H*.md`, `slices_H*.md`, `practical_k.md`, `sparsity.md`,
+`fomc.md`, `rows.md`, `hyperparameters_variants.csv`, plus Stage 1's `stage1_summary.md` and
+`stage1_hyperparameters.csv`. Variant predictions go to `results/stage2/preds/` (git-ignored) and are not
+published; the main re-score is named `main_common` there.

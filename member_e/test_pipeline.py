@@ -89,3 +89,64 @@ def test_grids():
     assert K_GRIDS["pls"] == tuple(range(1, 31)) and K_GRIDS["pcr"] == tuple(range(1, P + 1))
     for grid in K_GRIDS.values():
         assert PATH_KS[:len(grid)] == grid
+
+
+# ---- stage 2 -------------------------------------------------------------------------------------------------
+
+from member_b.feature_table import FEATURES  # noqa: E402
+from member_e.pipeline import VARIANTS, make_scaler, raw_dummy_mask, variant_columns  # noqa: E402
+
+TOD = ["cal_tod_1030", "cal_tod_1100", "cal_tod_1130", "cal_tod_1200", "cal_tod_1230", "cal_tod_1300",
+       "cal_tod_1330", "cal_tod_1400", "cal_tod_1430", "cal_tod_1500", "cal_tod_1530"]
+HIST = ["hist_log_rv_prev_day", "hist_log_rv_prev_lasthour", "hist_log_rv_prev_5d", "hist_log_abs_gap"]
+IX = [c.replace("cal_tod_", "ix_tod_") for c in TOD]
+
+
+def expected_columns(H):
+    close, fomc = [f"cal_close_overlap_{H}"], [f"cal_fomc_in_window_{H}", "cal_fomc_after"]
+    f = list(FEATURES)
+    hist_cal = f + HIST + TOD + close + fomc
+    return {
+        "main": f, "tod": f + TOD, "tod_close": f + TOD + close, "cal": f + TOD + close + fomc,
+        "hist": f + HIST, "hist_cal": hist_cal, "hist_cal_ix": hist_cal + IX + [f"ix_close_overlap_{H}"],
+        "hist_cal_minus_history": f + TOD + close + fomc, "hist_cal_minus_tod": f + HIST + close + fomc,
+        "hist_cal_minus_close": f + HIST + TOD + fomc, "hist_cal_minus_fomc": f + HIST + TOD + close,
+        "hist_cal_rawdummies": hist_cal,
+    }
+
+
+@pytest.mark.parametrize("H", [5, 15, 30])
+def test_variant_columns_exact(H):
+    exp = expected_columns(H)
+    assert set(exp) == set(VARIANTS)
+    for v in VARIANTS:
+        assert variant_columns(v, H) == exp[v], v
+    assert len(exp["hist_cal"]) == 63 and len(exp["hist_cal_ix"]) == 75
+    banned = ("rv_fwd_", "y_", "target_valid_", "source_edge_unavailable", "hist_log_rv_slope_5d",
+              "cal_minutes", "tick_", "hist_curve_", "hist_prev_curve_")
+    for v in VARIANTS:
+        assert not [c for c in variant_columns(v, H) if c.startswith(banned)], v
+
+
+def test_rawdummies_scaling():
+    """Only cal_tod_* and cal_fomc_* skip the division by std; every column is centered on training-fold means."""
+    cols = variant_columns("hist_cal_rawdummies", 15)
+    mask = raw_dummy_mask("hist_cal_rawdummies", cols)
+    dummies = {c for c in cols if c.startswith(("cal_tod_", "cal_fomc_"))}
+    assert {c for c, m in zip(cols, mask) if m} == dummies and len(dummies) == 13
+    assert "cal_close_overlap_15" not in dummies
+    assert raw_dummy_mask("hist_cal", variant_columns("hist_cal", 15)) is None
+
+    rng = np.random.default_rng(42)
+    n = 4000
+    X = rng.normal(size=(n, len(cols))) * rng.uniform(0.5, 5, size=len(cols)) + rng.normal(size=len(cols))
+    X[:, mask] = (rng.uniform(size=(n, mask.sum())) < 0.08).astype(float)   # sparse 0/1 columns
+    train = np.arange(n) < 3000
+    sc = make_scaler(X[train], mask)
+    np.testing.assert_allclose(sc.mean_, X[train].mean(axis=0), rtol=0, atol=1e-12)     # training-fold means
+    np.testing.assert_array_equal(sc.scale_[mask], 1.0)
+    np.testing.assert_allclose(sc.scale_[~mask], X[train][:, ~mask].std(axis=0), rtol=1e-12)
+    Z = sc.transform(X[~train])
+    np.testing.assert_allclose(Z[:, mask], X[~train][:, mask] - X[train][:, mask].mean(axis=0), atol=1e-12)
+    np.testing.assert_allclose(Z[:, ~mask], (X[~train][:, ~mask] - X[train][:, ~mask].mean(axis=0))
+                               / X[train][:, ~mask].std(axis=0), rtol=1e-10, atol=1e-12)
