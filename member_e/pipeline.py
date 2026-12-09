@@ -11,7 +11,7 @@ Main result, per horizon H (5, 15, 30), one pooled model over all stocks, seed 4
            row counts are checked and never used.
   models   PLS: StandardScaler -> PLSRegression(scale=False)
            PCR: StandardScaler -> PCA -> OLS
-  tuning   number of components k in 1..30, chosen per horizon and fold by RMSE on the inner holdout
+  tuning   number of components k (PLS 1..30, PCR 1..45), chosen per horizon and fold by RMSE on the inner holdout
            (member_d.folds.inner_holdout_days: last 20% of the fold's training days). Scaler, PCA and PLS are
            fitted on the inner-fit rows only. Then everything is refitted on all training days with that k.
            The validation month is never used to choose.
@@ -21,7 +21,9 @@ Main result, per horizon H (5, 15, 30), one pooled model over all stocks, seed 4
            The official predictions come from a fresh sklearn fit with the chosen k; the run checks that they
            equal the path's predictions.
   OLS      ordinary least squares on all 45 (= k = 45 for both models) is recorded on the same rows as a
-           reference. It is reported only, never selectable.
+           reference row. It is a selectable candidate for PCR only (PCR grid 1-45), never for PLS.
+           PCR grid widened from 1-30 to 1-45 because the chosen k sat at the upper edge in 7 of 12
+           fold-horizon cases; PLS grid unchanged.
 
 Outputs
   member_e/results/            summary.md, tables (CSV), PCR and PLS prediction files in results/preds/ (git-ignored)
@@ -64,8 +66,14 @@ PUBLISH_DIR = HERE / "preds"
 SEED = 42
 HORIZONS = (5, 15, 30)
 MODELS = ("pls", "pcr")
-K_GRID = tuple(range(1, 31))       # the plan: 10-40 settings, number of components about 1 to 30
-N_FEATURES = len(FEATURES)         # 45; k = 45 is OLS (reference only)
+N_FEATURES = len(FEATURES)         # 45; k = 45 is OLS
+PLS_K_MAX = 30                     # the plan: number of components about 1 to 30
+PCR_K_MAX = 45                     # widened from 30: the chosen k sat at 30 in 7 of 12 fold-horizon cases.
+                                   # k = 45 is OLS and is a selectable PCR candidate.
+K_GRIDS = {"pls": tuple(range(1, PLS_K_MAX + 1)), "pcr": tuple(range(1, PCR_K_MAX + 1))}
+PATH_KS = tuple(range(1, N_FEATURES + 1))  # every k is scored on the path; selection uses K_GRIDS[model]
+GRID_NOTE = ("PCR grid widened from 1-30 to 1-45 because the chosen k sat at the upper edge in 7 of 12 "
+             "fold-horizon cases; PLS grid unchanged.")
 EXPECTED_ROWS = {5: 695_951, 15: 676_024, 30: 643_632}
 # baseline on its own rows (folds 1-4, y_H and log_rv_H valid): member_b/results/main_results.md, exactly
 EXPECTED_BASELINE_OWN = {5: (486_623, 0.5759), 15: (452_392, 0.3468), 30: (409_684, 0.2914)}
@@ -108,8 +116,9 @@ def pcr_path_coefs(pca: PCA, Xs: np.ndarray, y: np.ndarray, ks) -> np.ndarray:
 class PathFit:
     """Scaler plus PLS, PCR and OLS fitted once on one set of rows; predicts every k at once."""
 
-    def __init__(self, X: np.ndarray, y: np.ndarray, models, ks=K_GRID):
-        self.models, self.ks = tuple(models), tuple(ks) + (N_FEATURES,)
+    def __init__(self, X: np.ndarray, y: np.ndarray, models, ks=PATH_KS):
+        self.models, self.ks = tuple(models), tuple(ks)
+        assert self.ks[-1] == N_FEATURES, "the last path column must be k = 45 (OLS)"
         self.seconds = {}
         t = time.perf_counter()
         self.scaler = StandardScaler().fit(X)
@@ -195,7 +204,7 @@ def run_horizon(df, H, models, fold_names, log):
     y = rows[f"y_{H}"].to_numpy(dtype=np.float64)
     if np.isnan(rows["baseline"]).any():
         raise SystemExit(f"H={H}: baseline missing on usable rows")
-    ks = K_GRID + (N_FEATURES,)
+    ks = PATH_KS
     preds, hyper, path_rows, extra = [], [], [], {}
 
     for fold, train, val in folds(rows["timestamp"]):
@@ -221,16 +230,18 @@ def run_horizon(df, H, models, fold_names, log):
             hold_path, val_path = rmse(p_hold[m], y[inner_hold]), rmse(p_val[m], y[val])
             for k, a, b in zip(ks, hold_path, val_path):
                 path_rows.append({"model": m, "horizon": H, "fold": fold, "k": k, "inner_rmse": a, "val_rmse": b})
-            grid = np.asarray(hold_path[:len(K_GRID)])
+            k_grid = K_GRIDS[m]
+            assert ks[:len(k_grid)] == k_grid
+            grid = np.asarray(hold_path[:len(k_grid)])
             j = int(np.argmin(grid))
-            k_best = K_GRID[j]
+            k_best = k_grid[j]
             predict, refit_s = fit_official(m, k_best, X[train], y[train])
             pred = predict(X[val])
             path_diff = float(np.max(np.abs(pred - p_val[m][:, j])) / sd)
             ols45_hold = float(np.max(np.abs(p_hold[m][:, -1] - p_hold["ols"])) / sd)
             ols45_val = float(np.max(np.abs(p_val[m][:, -1] - p_val["ols"])) / sd)
             out[m] = pred
-            hyper.append({"model": m, "horizon": H, "fold": fold, "k": k_best, "inner_rmse": float(grid[j]),
+            hyper.append({"model": m, "horizon": H, "fold": fold, "k_grid": f"1-{max(k_grid)}", "k": k_best, "inner_rmse": float(grid[j]),
                           "inner_rmse_ols": float(ols_hold), "val_rmse": float(rmse(pred, y[val])),
                           "train_rows": int(train.sum()), "inner_fit_rows": int(inner_fit.sum()),
                           "inner_holdout_rows": int(inner_hold.sum()), "val_rows": int(val.sum()),
@@ -369,7 +380,7 @@ def make_figures(paths: pd.DataFrame, extra: dict, models, horizons):
             ax = axes[row, col]
             _style(ax)
             for m in models:
-                p = paths[(paths["model"] == m) & (paths["horizon"] == H) & (paths["k"] <= max(K_GRID))]
+                p = paths[(paths["model"] == m) & (paths["horizon"] == H) & (paths["k"] <= max(K_GRIDS[m]))]
                 for _, g in p.groupby("fold"):
                     ax.plot(g["k"], g[metric], color=COLORS[m], alpha=0.18, linewidth=1)
                 mean = p.groupby("k")[metric].mean()
@@ -419,7 +430,7 @@ def make_figures(paths: pd.DataFrame, extra: dict, models, horizons):
 
     # c. share of X- and y-variance explained per component, PLS vs PCA
     comp = extra["components"]
-    comp = comp[comp["component"] <= max(K_GRID)]
+    comp = comp[comp["component"] <= PLS_K_MAX]
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))
     for ax, (what, title) in zip(axes, (("x", "share of feature (X) variance"), ("y", "share of target (y) variance"))):
         _style(ax)
@@ -549,8 +560,10 @@ def write_summary(out, command, models, horizons, fold_names, counts, checks, re
          f"peak memory (max RSS) {peak_gb():.2f} GB, on {platform.machine()} / {platform.system()}.  ",
          f"Versions: python {platform.python_version()}, scikit-learn {sklearn.__version__}, "
          f"numpy {numpy.__version__}, scipy {scipy.__version__}, pandas {pd.__version__}.", "",
-         f"Models {', '.join(models)}; horizons {horizons}; folds {', '.join(fold_names)}. k grid 1-{max(K_GRID)} "
-         "chosen on the inner holdout (last 20% of training days); OLS = k = 45, reference only.", "",
+         f"Models {', '.join(models)}; horizons {horizons}; folds {', '.join(fold_names)}. k grids: "
+         + ", ".join(f"{m.upper()} 1-{max(K_GRIDS[m])}" for m in models)
+         + ", chosen on the inner holdout (last 20% of training days). OLS = k = 45 (a PCR candidate; "
+         "also shown as a reference row).", "", GRID_NOTE, "",
          "## Usable rows (whole table, before July is dropped)", "",
          md_table(pd.DataFrame([{"horizon": h, "rows": counts[h], "expected": EXPECTED_ROWS[h],
                                  "match": counts[h] == EXPECTED_ROWS[h]} for h in horizons])), "",
@@ -570,7 +583,7 @@ def write_summary(out, command, models, horizons, fold_names, counts, checks, re
           "A rough sanity range only, not a pass/fail check.", "",
           md_table(checks["ridge"]) if len(checks["ridge"]) else "(not run)", ""]
     L += ["## Chosen k (hyperparameter table)", "",
-          md_table(hyper[["model", "horizon", "fold", "k", "inner_rmse", "inner_rmse_ols", "val_rmse", "train_rows",
+          md_table(hyper[["model", "horizon", "fold", "k_grid", "k", "inner_rmse", "inner_rmse_ols", "val_rmse", "train_rows",
                           "inner_fit_rows", "inner_holdout_rows", "search_fit_s", "refit_s"]]), "",
           "## Numerical checks", "",
           "Max |difference| / std(y_train): the official fresh sklearn fit vs the component path, and the "

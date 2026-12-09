@@ -11,7 +11,7 @@ from sklearn.decomposition import PCA
 from sklearn.linear_model import LinearRegression
 from sklearn.preprocessing import StandardScaler
 
-from member_e.pipeline import PathFit, pcr_path_coefs, pls_path_coefs
+from member_e.pipeline import K_GRIDS, PATH_KS, PathFit, pcr_path_coefs, pls_path_coefs
 
 P = 45
 RTOL = 1e-8
@@ -78,7 +78,14 @@ def test_pathfit_predict_matches(data):
     fit = PathFit(X_raw, y, ("pls", "pcr"))
     pred = fit.predict(Xnew * 3.0 + 1.0)
     for m in ("pls", "pcr"):
-        assert pred[m].shape == (len(Xnew), 31)
+        assert pred[m].shape == (len(Xnew), P)   # every k = 1..45 on the path
         assert rel_err(pred[m][:, -1], pred["ols"]) < RTOL
     fresh = np.ravel(PLSRegression(n_components=10, scale=False).fit(Xs, y).predict(Xnew))
     assert rel_err(pred["pls"][:, 9], fresh) < RTOL
+
+
+def test_grids():
+    """Per-model grids: PLS 1-30, PCR 1-45 (k = 45 = OLS is a PCR candidate); both are prefixes of the path."""
+    assert K_GRIDS["pls"] == tuple(range(1, 31)) and K_GRIDS["pcr"] == tuple(range(1, P + 1))
+    for grid in K_GRIDS.values():
+        assert PATH_KS[:len(grid)] == grid
