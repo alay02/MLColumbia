@@ -62,6 +62,8 @@ HERE = Path(__file__).resolve().parent
 RESULTS_DIR = HERE / "results"
 FIGURES_DIR = HERE / "figures"
 PUBLISH_DIR = HERE / "preds"
+PUBLISH_VARIANTS_DIR = HERE / "preds_variants"   # variants, kept apart from the hand-in folder preds/
+PUBLISHED_VARIANTS = ("hist_cal",)              # PLS only, H = 5 / 15 / 30
 
 SEED = 42
 HORIZONS = (5, 15, 30)
@@ -790,6 +792,26 @@ def make_variant_figure(paths, H=15):
     return name
 
 
+def publish_variants():
+    """Validated copies of the stage 2 PLS variant files in member_e/preds_variants/ (never in preds/)."""
+    lo, hi = (pd.Timestamp(d, tz="America/New_York") for d in ("2021-03-01", FIRST_DROPPED_DAY))
+    PUBLISH_VARIANTS_DIR.mkdir(exist_ok=True)
+    for v in PUBLISHED_VARIANTS:
+        for H in HORIZONS:
+            src = STAGE2_DIR / "preds" / f"E_pls_pooled_{v}_H{H}.parquet"
+            if not src.exists():
+                raise SystemExit(f"{src} missing: run --stage2 first")
+            p = validate_predictions(pd.read_parquet(src))
+            if set(p["fold"]) != set(VALIDATION_FOLDS) or set(p["variant"]) != {v} or set(p["model"]) != {"pls"}:
+                raise SystemExit(f"{src.name}: expected PLS, variant {v}, folds 1-4")
+            if (~p["timestamp"].between(lo, hi, inclusive="left")).any():
+                raise SystemExit(f"{src.name}: timestamps outside March-June 2021")
+            save_predictions(p, PUBLISH_VARIANTS_DIR, member="E")
+            out = PUBLISH_VARIANTS_DIR / src.name
+            validate_predictions(pd.read_parquet(out))
+            print(f"published {out.relative_to(HERE.parent)}: {len(p):,} rows, sha256 {sha256(out)}")
+
+
 def main_stage2(args, log, command, start):
     models = MODELS if args.model == "both" else (args.model,)
     plan = {H: tuple(args.variants) if args.variants else STAGE2_PLAN[H] for H in sorted(set(args.horizons))}
@@ -973,7 +995,13 @@ def main(argv=None):
                     help="feature-set variants (H=15 all variants, H=5/30 main and hist_cal); outputs in "
                          "member_e/results/stage2/ and member_e/report/; never publishes")
     ap.add_argument("--variants", nargs="+", help="stage 2 only: run just these variants (partial run, no report)")
+    ap.add_argument("--publish-variants", action="store_true",
+                    help="copy the stage 2 PLS hist_cal files (H=5/15/30) from results/stage2/preds/ to "
+                         "member_e/preds_variants/ after validating them; run --stage2 first")
     args = ap.parse_args(argv)
+    if args.publish_variants:
+        publish_variants()
+        return
     if args.stage2:
         if args.publish:
             raise SystemExit("--publish is for the main result only; stage 2 variants are never published")

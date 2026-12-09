@@ -27,3 +27,14 @@ Reports in `member_e/report/`: `variants_H*.md`, `ladder_H*.md`, `slices_H*.md`,
 `fomc.md`, `rows.md`, `hyperparameters_variants.csv`, plus Stage 1's `stage1_summary.md` and
 `stage1_hyperparameters.csv`. Variant predictions go to `results/stage2/preds/` (git-ignored) and are not
 published; the main re-score is named `main_common` there.
+
+## Published variant (not part of the team comparison unless the team decides so)
+
+`preds_variants/E_pls_pooled_hist_cal_H{5,15,30}.parquet`: PLS on the 45 shared features + history + time-of-day +
+closing-overlap + FOMC columns (`variant="hist_cal"`), folds 1-4, shared prediction format. Written by
+
+    uv run python -m member_e.pipeline --publish-variants     # after --stage2; validates, then copies
+
+It lives in its own folder so a merge over `member_e/preds/` (the hand-in, `variant="main"`) never picks it up.
+It covers fewer rows than main (440,107 / 427,872 / 407,628: history drops each stock's first trading day), so
+compare it with main only on its own rows (`report/variants_H*.md`). The main result in `preds/` is unchanged.
