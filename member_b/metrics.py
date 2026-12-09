@@ -64,6 +64,9 @@ def dm_test(loss_a, loss_b, day, lags: int = DM_LAGS) -> dict:
     Rows within a day overlap and are strongly dependent, so the loss difference
     a - b is first averaged per day; the t-statistic uses a Newey-West variance
     with `lags` days. Negative t: A has lower loss than B.
+
+    Each day gets equal weight, whatever its number of rows, so in close cases the
+    sign of t can differ from the pooled RMSE or QLIKE comparison over rows.
     """
     d = _daily_mean(np.asarray(loss_a, float) - np.asarray(loss_b, float), day).to_numpy()
     n = len(d)
