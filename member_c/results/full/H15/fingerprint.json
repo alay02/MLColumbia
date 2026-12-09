@@ -1,0 +1,119 @@
+{
+  "H": 15,
+  "data_hash": "9bfb2a60edc332db",
+  "features": [
+    "ret_1",
+    "log_rv_1",
+    "ret_5",
+    "abs_ret_5",
+    "log_rv_5",
+    "range_5",
+    "dist_high_5",
+    "ret_15",
+    "abs_ret_15",
+    "log_rv_15",
+    "range_15",
+    "dist_high_15",
+    "ret_30",
+    "abs_ret_30",
+    "log_rv_30",
+    "range_30",
+    "dist_high_30",
+    "vratio_5_30",
+    "vratio_15_30",
+    "act_log_volume",
+    "act_log_value",
+    "act_log_ticks",
+    "act_log_volume_sum_5",
+    "act_log_value_sum_5",
+    "act_log_ticks_sum_5",
+    "act_log_volume_sum_15",
+    "act_log_value_sum_15",
+    "act_log_ticks_sum_15",
+    "act_log_volume_sum_30",
+    "act_log_value_sum_30",
+    "act_log_ticks_sum_30",
+    "act_log_volume_mean_5",
+    "act_log_value_mean_5",
+    "act_log_ticks_mean_5",
+    "act_log_volume_mean_15",
+    "act_log_value_mean_15",
+    "act_log_ticks_mean_15",
+    "act_log_volume_mean_30",
+    "act_log_value_mean_30",
+    "act_log_ticks_mean_30",
+    "act_trade_share_5",
+    "act_trade_share_15",
+    "act_trade_share_30",
+    "act_volume_accel_1_15",
+    "act_volume_accel_5_30"
+  ],
+  "fixed_params": {
+    "eval_metric": "rmse",
+    "gamma": 0.0,
+    "max_bin": 256,
+    "objective": "reg:squarederror",
+    "random_state": 42,
+    "tree_method": "hist"
+  },
+  "protocol_version": "0.4",
+  "rows_rule": "complete",
+  "search": {
+    "default": {
+      "colsample_bytree": 0.8,
+      "learning_rate": 0.05,
+      "max_depth": 6,
+      "min_child_weight": 10.0,
+      "reg_alpha": 0.0,
+      "reg_lambda": 1.0,
+      "subsample": 0.8
+    },
+    "early_stopping_rounds": 100,
+    "holdout": [
+      0.2,
+      5
+    ],
+    "max_trees": 5000,
+    "seed": 4500,
+    "space": {
+      "colsample_bytree": [
+        "uniform",
+        0.4,
+        1.0
+      ],
+      "learning_rate": [
+        "log",
+        0.02,
+        0.2
+      ],
+      "max_depth": [
+        "int",
+        3,
+        10
+      ],
+      "min_child_weight": [
+        "log",
+        1.0,
+        200.0
+      ],
+      "reg_alpha": [
+        "log",
+        0.001,
+        10.0
+      ],
+      "reg_lambda": [
+        "log",
+        0.1,
+        100.0
+      ],
+      "subsample": [
+        "uniform",
+        0.5,
+        1.0
+      ]
+    }
+  },
+  "usable_rows": 676024,
+  "use_tod": false,
+  "xgboost_version": "3.4.1"
+}
