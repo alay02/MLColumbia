@@ -21,3 +21,6 @@ member_c/results/runs/
 
 # Member B run outputs (large prediction files)
 member_b/outputs*/
+
+# Member D run outputs (resume files and smoke runs)
+member_d/outputs*/
