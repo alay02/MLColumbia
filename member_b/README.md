@@ -11,6 +11,7 @@ python -m member_b.run_role_b                     # all 17 assets, H=15, three s
 python -m member_b.run_role_b --horizons 5 15 30  # all three horizons
 python -m member_b.run_role_b --horizons 5 15 30 --features all --setups pooled   # shared 45 features
 python -m member_b.merge_results                  # build member_b/outputs/main_results.csv and .md
+python -m member_b.hand_in                        # Member B's hand-in: prediction files and tables (see results/HAND_IN.md)
 ```
 
 Needs pandas, numpy, scipy, scikit-learn and matplotlib. Prediction files are Parquet when `pyarrow` is installed, otherwise `.csv.gz`.
@@ -48,6 +49,7 @@ Timestamps are timezone-aware `America/New_York` everywhere. `save_predictions` 
 | `metrics.py` | Baseline (log RV of the previous H minutes) and the metrics: MAE, RMSE, R2 against the baseline, QLIKE, rank correlation | Proposed; Ricky to confirm |
 | `pred_io.py`, `PREDICTION_FORMAT.md` | Shared prediction file format | Works |
 | `linear_models.py` | Ridge and Lasso under the three training setups | Works; stand-in normalization |
+| `hand_in.py` | Member B's hand-in in one command: pooled Ridge and Lasso on the 45 features, prediction files in `preds/`, tables and figures in `results/` | Works |
 | `run_role_b.py` | Runs Ridge and Lasso end to end | Works |
 | `merge_results.py` | Merges prediction files into the main results table | Works |
 | `plots.py` | Regularization-path and coefficient plots | Works |
