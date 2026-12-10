@@ -1,0 +1,214 @@
+{
+  "base_sha256": "6b0ff2de10cf1b951f8fc876e870697a7cb22c905bdf615c3ebac20d7e8afcd9",
+  "trees": 300,
+  "max_samples": 0,
+  "jobs": 8,
+  "seed": 42,
+  "features": [
+    "ret_1",
+    "log_rv_1",
+    "ret_5",
+    "abs_ret_5",
+    "log_rv_5",
+    "range_5",
+    "dist_high_5",
+    "ret_15",
+    "abs_ret_15",
+    "log_rv_15",
+    "range_15",
+    "dist_high_15",
+    "ret_30",
+    "abs_ret_30",
+    "log_rv_30",
+    "range_30",
+    "dist_high_30",
+    "vratio_5_30",
+    "vratio_15_30"
+  ],
+  "candidate_configs": [
+    {
+      "config_id": 0,
+      "min_samples_leaf": 10,
+      "max_features": 0.33,
+      "max_depth": 12
+    },
+    {
+      "config_id": 1,
+      "min_samples_leaf": 10,
+      "max_features": 0.33,
+      "max_depth": 20
+    },
+    {
+      "config_id": 2,
+      "min_samples_leaf": 10,
+      "max_features": 0.33,
+      "max_depth": null
+    },
+    {
+      "config_id": 3,
+      "min_samples_leaf": 10,
+      "max_features": 0.67,
+      "max_depth": 12
+    },
+    {
+      "config_id": 4,
+      "min_samples_leaf": 10,
+      "max_features": 0.67,
+      "max_depth": 20
+    },
+    {
+      "config_id": 5,
+      "min_samples_leaf": 10,
+      "max_features": 0.67,
+      "max_depth": null
+    },
+    {
+      "config_id": 6,
+      "min_samples_leaf": 10,
+      "max_features": 1.0,
+      "max_depth": 12
+    },
+    {
+      "config_id": 7,
+      "min_samples_leaf": 10,
+      "max_features": 1.0,
+      "max_depth": 20
+    },
+    {
+      "config_id": 8,
+      "min_samples_leaf": 10,
+      "max_features": 1.0,
+      "max_depth": null
+    },
+    {
+      "config_id": 9,
+      "min_samples_leaf": 50,
+      "max_features": 0.33,
+      "max_depth": 12
+    },
+    {
+      "config_id": 10,
+      "min_samples_leaf": 50,
+      "max_features": 0.33,
+      "max_depth": 20
+    },
+    {
+      "config_id": 11,
+      "min_samples_leaf": 50,
+      "max_features": 0.33,
+      "max_depth": null
+    },
+    {
+      "config_id": 12,
+      "min_samples_leaf": 50,
+      "max_features": 0.67,
+      "max_depth": 12
+    },
+    {
+      "config_id": 13,
+      "min_samples_leaf": 50,
+      "max_features": 0.67,
+      "max_depth": 20
+    },
+    {
+      "config_id": 14,
+      "min_samples_leaf": 50,
+      "max_features": 0.67,
+      "max_depth": null
+    },
+    {
+      "config_id": 15,
+      "min_samples_leaf": 50,
+      "max_features": 1.0,
+      "max_depth": 12
+    },
+    {
+      "config_id": 16,
+      "min_samples_leaf": 50,
+      "max_features": 1.0,
+      "max_depth": 20
+    },
+    {
+      "config_id": 17,
+      "min_samples_leaf": 50,
+      "max_features": 1.0,
+      "max_depth": null
+    },
+    {
+      "config_id": 18,
+      "min_samples_leaf": 100,
+      "max_features": 0.33,
+      "max_depth": 12
+    },
+    {
+      "config_id": 19,
+      "min_samples_leaf": 100,
+      "max_features": 0.33,
+      "max_depth": 20
+    },
+    {
+      "config_id": 20,
+      "min_samples_leaf": 100,
+      "max_features": 0.33,
+      "max_depth": null
+    },
+    {
+      "config_id": 21,
+      "min_samples_leaf": 100,
+      "max_features": 0.67,
+      "max_depth": 12
+    },
+    {
+      "config_id": 22,
+      "min_samples_leaf": 100,
+      "max_features": 0.67,
+      "max_depth": 20
+    },
+    {
+      "config_id": 23,
+      "min_samples_leaf": 100,
+      "max_features": 0.67,
+      "max_depth": null
+    },
+    {
+      "config_id": 24,
+      "min_samples_leaf": 100,
+      "max_features": 1.0,
+      "max_depth": 12
+    },
+    {
+      "config_id": 25,
+      "min_samples_leaf": 100,
+      "max_features": 1.0,
+      "max_depth": 20
+    },
+    {
+      "config_id": 26,
+      "min_samples_leaf": 100,
+      "max_features": 1.0,
+      "max_depth": null
+    }
+  ],
+  "horizons": [
+    5,
+    15,
+    30
+  ],
+  "shared_source": {
+    "repository": "alay02/MLColumbia",
+    "branch": "haocheng/member-b",
+    "observed_commit": "9634e62eed5007795af3ce0bf7909ff7554ccca4",
+    "source_files_unchanged": true,
+    "sha256": {
+      "member_b/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "member_b/base_table.py": "20efb942fcb036f0ab5a7a6f68a510829524f5e89246b64bd3a2eb5f12f04102",
+      "member_b/features_price_vol.py": "96d7388eb112b81c83296d419d09b73ea865457cd48bd0f64d764aa95a0101fa",
+      "member_b/metrics.py": "6998c0956255d9490b6920ef0cd4871c6712a787a30c5d3f84f112092dd15db4",
+      "member_b/pred_io.py": "6537da7b74b03bdc15577a50aed2206ca4aef3eacbb9f56cea0da6cc209133ae",
+      "member_d/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "member_d/folds.py": "71ec4e57d544693db34037e689daabf5eb4fa6afcfc3a726b07e2839efc1c819"
+    },
+    "selection_note": "Only unchanged B price features/metrics/prediction I/O and D folds are included. C modules are not used or packaged. Local B-only adapter replaces the shared 45-feature loader."
+  },
+  "scope": "B19 only; validation folds 1-4; Jan-Jun final training, July final test, August excluded"
+}

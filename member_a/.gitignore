@@ -1,0 +1,7 @@
+.venv/
+.rf_cache/
+__pycache__/
+*.pyc
+data/*.csv.gz
+data/*.parquet
+logs/*_process.json

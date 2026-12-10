@@ -1,0 +1,5 @@
+horizon,fold,config_id,min_samples_leaf,max_features,max_depth,n_estimators,max_samples,inner_rmse,inner_baseline_rmse,configs_tried,tuned_at_horizon,selection
+5,1,9,50,0.33,12.0,300,,0.42920587935576554,0.5527506716806233,27,5,minimum inner-holdout RMSE
+5,2,18,100,0.33,12.0,300,,0.42209144869599746,0.5543471014681178,27,5,minimum inner-holdout RMSE
+5,3,9,50,0.33,12.0,300,,0.4461971250544132,0.5756770902080057,27,5,minimum inner-holdout RMSE
+5,4,20,100,0.33,,300,,0.43592613869035235,0.571615944561367,27,5,minimum inner-holdout RMSE

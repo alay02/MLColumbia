@@ -1,0 +1,9 @@
+{
+  "horizon": 30,
+  "fold": "4",
+  "refit_seconds": 74.15108830000099,
+  "validation_predict_seconds": 0.3867067000028328,
+  "train_rows": 443737,
+  "validation_rows": 106530,
+  "config_id": 11
+}
