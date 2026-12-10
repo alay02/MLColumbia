@@ -1,0 +1,28 @@
+{
+  "completed": true,
+  "completed_search_fits": 36,
+  "completed_refits": 12,
+  "run_wall_seconds": 3813.3033568999963,
+  "preparation_seconds": 8.432505899996613,
+  "total_fit_seconds": 3783.666804599954,
+  "prediction_counts": {
+    "5": 443235,
+    "15": 430437,
+    "30": 409684
+  },
+  "july_training_rows": 0,
+  "july_predictions": 0,
+  "july_scored_rows": 0,
+  "feature_count": 45,
+  "versions": {
+    "python": "3.12.14",
+    "sklearn": "1.9.1",
+    "pandas": "3.1.2",
+    "numpy": "2.5.5"
+  },
+  "prediction_sha256": {
+    "A_rf_pooled_main_H15.parquet": "744885f37d85561ff490e79a8b0c6ee58cff69d99d6a23324b72e91c4a231fe2",
+    "A_rf_pooled_main_H30.parquet": "41b0447b766121ef2dfb1c0d07462ebcdeb725def73571acad976eaa90921bba",
+    "A_rf_pooled_main_H5.parquet": "e583e61c9981a15c79376eb05c443ddd9fe8a74a39673b6283910b172347a7e3"
+  }
+}

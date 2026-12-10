@@ -1,0 +1,50 @@
+asset,regime,horizon
+AMZN,Low-volatility stocks,5
+ASML,Low-volatility stocks,5
+GS,Low-volatility stocks,5
+NFLX,Low-volatility stocks,5
+NKE,Low-volatility stocks,5
+UBS,Low-volatility stocks,5
+ABR,Medium,5
+BA,Medium,5
+NVDA,Medium,5
+TSLA,Medium,5
+UAL,Medium,5
+ZNGA,Medium,5
+COIN,High-volatility stocks,5
+NET,High-volatility stocks,5
+NIO,High-volatility stocks,5
+TGP,High-volatility stocks,5
+USX,High-volatility stocks,5
+AMZN,Low-volatility stocks,15
+ASML,Low-volatility stocks,15
+GS,Low-volatility stocks,15
+NFLX,Low-volatility stocks,15
+NKE,Low-volatility stocks,15
+UBS,Low-volatility stocks,15
+ABR,Medium,15
+BA,Medium,15
+NVDA,Medium,15
+TSLA,Medium,15
+ZNGA,Medium,15
+COIN,High-volatility stocks,15
+NET,High-volatility stocks,15
+NIO,High-volatility stocks,15
+UAL,High-volatility stocks,15
+USX,High-volatility stocks,15
+AMZN,Low-volatility stocks,30
+BA,Low-volatility stocks,30
+GS,Low-volatility stocks,30
+NFLX,Low-volatility stocks,30
+NKE,Low-volatility stocks,30
+UBS,Low-volatility stocks,30
+ABR,Medium,30
+ASML,Medium,30
+NVDA,Medium,30
+TSLA,Medium,30
+ZNGA,Medium,30
+COIN,High-volatility stocks,30
+NET,High-volatility stocks,30
+NIO,High-volatility stocks,30
+UAL,High-volatility stocks,30
+USX,High-volatility stocks,30

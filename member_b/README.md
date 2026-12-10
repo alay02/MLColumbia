@@ -12,13 +12,16 @@ python -m member_b.run_role_b --horizons 5 15 30  # all three horizons
 python -m member_b.run_role_b --horizons 5 15 30 --features all --setups pooled   # shared 45 features
 python -m member_b.merge_results                  # build member_b/outputs/main_results.csv and .md
 python -m member_b.hand_in                        # Member B's hand-in: prediction files and tables (see results/HAND_IN.md)
+python -m member_b.compare                        # compare every member's validation forecasts on the common rows
+python -m member_b.compare --test                 # the same for the July test forecasts in final_test/preds
+python -m member_b.loao                           # leave-one-asset-out test for pooled Ridge
 ```
 
 Needs pandas, numpy, scipy, scikit-learn and matplotlib. Prediction files are Parquet when `pyarrow` is installed, otherwise `.csv.gz`.
 
 Data and targets are read from Brant's base table, `data/trade_data.csv.gz` (see `data/README.md`; change the path with `--base PATH`).
 
-Outputs are written to `member_b/outputs/`, which is not committed. The July test fold runs only with `--include-test`; leave it off until the whole team has frozen its models.
+Outputs are written to `member_b/outputs/`, which is not committed. The July test fold runs only with `--include-test`. The team's July test was run once for all models with `final_test/run_test_fold.py` (see `final_test/README.md`).
 
 ## Shared pieces for the team
 
@@ -49,6 +52,8 @@ Timestamps are timezone-aware `America/New_York` everywhere. `save_predictions` 
 | `metrics.py` | Baseline (log RV of the previous H minutes) and the metrics: MAE, RMSE, R2 against the baseline, QLIKE, rank correlation | Proposed; Ricky to confirm |
 | `pred_io.py`, `PREDICTION_FORMAT.md` | Shared prediction file format | Works |
 | `linear_models.py` | Ridge and Lasso under the three training setups | Works; stand-in normalization |
+| `compare.py` | Part 4: scores every member's prediction files on the common rows; tables and figures in `comparison/` (validation) and `comparison_test/` (July) | Works |
+| `loao.py` | Leave-one-asset-out test for pooled Ridge; tables in `results/loao_summary.csv` and `results/loao_by_asset.csv` | Works |
 | `hand_in.py` | Member B's hand-in in one command: pooled Ridge and Lasso on the 45 features, prediction files in `preds/`, tables and figures in `results/` | Works |
 | `run_role_b.py` | Runs Ridge and Lasso end to end | Works |
 | `merge_results.py` | Merges prediction files into the main results table | Works |

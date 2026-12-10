@@ -1,0 +1,103 @@
+{
+  "data_sha256": "6b0ff2de10cf1b951f8fc876e870697a7cb22c905bdf615c3ebac20d7e8afcd9",
+  "sources": {
+    "member_a/run_random_forest.py": "d13762b16dc3b97f0ef20200aede50b5c6b94e320513976351effb4ae5d99f07",
+    "member_b/feature_table.py": "0803cb0366b0c3c7d1a51fd0822e1db9c544f41f1bbf982d9298930944388795",
+    "member_b/base_table.py": "2bf21dd82269ea7d3aa1e85c4464cbf805175495f77ac86e7e2d17932b586251",
+    "member_b/features_price_vol.py": "1527e77bec083ac9f5816dd511c818c275d289c13c0d6cb831b5eda63bc244bb",
+    "member_c/base_table.py": "1457033dbd4cd4b726efab69114db7a2b8eb34c5fb194ea17bba5d56ffc694a3",
+    "member_c/features_activity.py": "b348d03ed97935bd9728c46cbcc47b6a8a728154f63d22fc82c1e108feeec243",
+    "member_d/folds.py": "2277309aa5f3ccdc78a723ccc482035f5b243627f6c63374a46157c131470092",
+    "member_b/pred_io.py": "7240c47077e80e87eaeac2587e375d1e24c8188a28d674b1d73e64950e534bc2",
+    "member_b/metrics.py": "bbf7f4bbbfaa35157d61a6556d52d12c5788e00dc85765daf8941df0c820f1c2",
+    "member_b/hand_in.py": "47c2ceeb71f63348f08d710ae34b28cb6ee5f8e9d70a0f8b090d168888c03663",
+    "pyproject.toml": "ac66e07337fce69f220063e028375e6a71b0fbbe51ab0f20ff4f7b64de2001df",
+    "uv.lock": "893f3272e4484106875f9e9aee760ffd9d19414de9bb946ebce1c1361718d57b"
+  },
+  "features": [
+    "ret_1",
+    "log_rv_1",
+    "ret_5",
+    "abs_ret_5",
+    "log_rv_5",
+    "range_5",
+    "dist_high_5",
+    "ret_15",
+    "abs_ret_15",
+    "log_rv_15",
+    "range_15",
+    "dist_high_15",
+    "ret_30",
+    "abs_ret_30",
+    "log_rv_30",
+    "range_30",
+    "dist_high_30",
+    "vratio_5_30",
+    "vratio_15_30",
+    "act_log_volume",
+    "act_log_value",
+    "act_log_ticks",
+    "act_log_volume_sum_5",
+    "act_log_value_sum_5",
+    "act_log_ticks_sum_5",
+    "act_log_volume_sum_15",
+    "act_log_value_sum_15",
+    "act_log_ticks_sum_15",
+    "act_log_volume_sum_30",
+    "act_log_value_sum_30",
+    "act_log_ticks_sum_30",
+    "act_log_volume_mean_5",
+    "act_log_value_mean_5",
+    "act_log_ticks_mean_5",
+    "act_log_volume_mean_15",
+    "act_log_value_mean_15",
+    "act_log_ticks_mean_15",
+    "act_log_volume_mean_30",
+    "act_log_value_mean_30",
+    "act_log_ticks_mean_30",
+    "act_trade_share_5",
+    "act_trade_share_15",
+    "act_trade_share_30",
+    "act_volume_accel_1_15",
+    "act_volume_accel_5_30"
+  ],
+  "grid": [
+    {
+      "min_samples_leaf": 10,
+      "max_features": 0.33,
+      "max_depth": 12
+    },
+    {
+      "min_samples_leaf": 50,
+      "max_features": 0.33,
+      "max_depth": 12
+    },
+    {
+      "min_samples_leaf": 100,
+      "max_features": 0.33,
+      "max_depth": 12
+    }
+  ],
+  "trees": 300,
+  "seed": 42,
+  "jobs": 8,
+  "bootstrap": true,
+  "max_samples": null,
+  "validation_months": [
+    3,
+    4,
+    5,
+    6
+  ],
+  "horizons": [
+    5,
+    15,
+    30
+  ],
+  "expected_rows": {
+    "5": 443235,
+    "15": 430437,
+    "30": 409684
+  },
+  "include_test": false
+}
