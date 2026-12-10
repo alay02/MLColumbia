@@ -1,0 +1,22 @@
+model,horizon,rows,seconds,chosen
+baseline,5,91057,0.1,
+baseline,15,85117,0.0,
+baseline,30,77437,0.0,
+ridge,5,83374,5.4,alpha=10.0
+ridge,15,81209,5.2,alpha=3.1622776601683795
+ridge,30,77437,5.0,alpha=100.0
+lasso,5,83374,7.8,alpha=3.162277660168379e-06; features_kept=43
+lasso,15,81209,7.1,alpha=1.4677992676220705e-05; features_kept=40
+lasso,30,77437,6.3,alpha=6.812920690579608e-05; features_kept=33
+pls,5,83374,15.0,k=30; inner_rmse=0.4555763385705602
+pls,15,81209,11.0,k=22; inner_rmse=0.31052727154589066
+pls,30,77437,10.6,k=22; inner_rmse=0.27196840229369523
+xgb,5,83374,511.7,config_id=12; trees=1381; inner_rmse=0.4532857143188541; learning_rate=0.02703189656751452; max_depth=3; min_child_weight=2.5296341843809893; subsample=0.6988961402855525; colsample_bytree=0.5081673474956063; reg_alpha=6.160297386126645; reg_lambda=18.576553157959538
+xgb,15,81209,437.5,config_id=3; trees=1010; inner_rmse=0.3086101069527452; learning_rate=0.04429167728785022; max_depth=3; min_child_weight=2.799096247871605; subsample=0.7209623454646557; colsample_bytree=0.6455978633168646; reg_alpha=0.03436134906009384; reg_lambda=41.73911712440773
+xgb,30,77437,383.6,config_id=12; trees=1501; inner_rmse=0.2712028835245821; learning_rate=0.02703189656751452; max_depth=3; min_child_weight=2.5296341843809893; subsample=0.6988961402855525; colsample_bytree=0.5081673474956063; reg_alpha=6.160297386126645; reg_lambda=18.576553157959538
+mlp,5,83374,252.7,"config_id=13; hidden=(128,); lr=0.003; alpha=0.0001; epochs=7; inner_rmse=0.44783066042180414"
+mlp,15,81209,326.4,"config_id=8; hidden=(128,); lr=0.001; alpha=1e-05; epochs=6; inner_rmse=0.3032812884406946"
+mlp,30,77437,331.6,"config_id=12; hidden=(128,); lr=0.003; alpha=1e-05; epochs=16; inner_rmse=0.26185368468742803"
+rf,5,83374,790.9,config_id=1; min_samples_leaf=50; max_features=0.33; max_depth=12; inner_rmse=0.45632602575236936
+rf,15,81209,761.3,config_id=2; min_samples_leaf=100; max_features=0.33; max_depth=12; inner_rmse=0.31333843668051126
+rf,30,77437,706.5,config_id=2; min_samples_leaf=100; max_features=0.33; max_depth=12; inner_rmse=0.2762075690653745
