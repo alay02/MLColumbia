@@ -1,0 +1,16 @@
+{
+  "repository": "alay02/MLColumbia",
+  "branch": "haocheng/member-b",
+  "observed_commit": "9634e62eed5007795af3ce0bf7909ff7554ccca4",
+  "source_files_unchanged": true,
+  "sha256": {
+    "member_b/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "member_b/base_table.py": "20efb942fcb036f0ab5a7a6f68a510829524f5e89246b64bd3a2eb5f12f04102",
+    "member_b/features_price_vol.py": "96d7388eb112b81c83296d419d09b73ea865457cd48bd0f64d764aa95a0101fa",
+    "member_b/metrics.py": "6998c0956255d9490b6920ef0cd4871c6712a787a30c5d3f84f112092dd15db4",
+    "member_b/pred_io.py": "6537da7b74b03bdc15577a50aed2206ca4aef3eacbb9f56cea0da6cc209133ae",
+    "member_d/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "member_d/folds.py": "71ec4e57d544693db34037e689daabf5eb4fa6afcfc3a726b07e2839efc1c819"
+  },
+  "selection_note": "Only unchanged B price features/metrics/prediction I/O and D folds are included. C modules are not used or packaged. Local B-only adapter replaces the shared 45-feature loader."
+}
