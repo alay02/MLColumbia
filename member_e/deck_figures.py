@@ -227,6 +227,31 @@ def fig_bias(df):
     return tab
 
 
+def fig_rank_corr(path, H=15):
+    d = pd.read_csv(path)
+    d = d[d.horizon == H].set_index("model").loc[["baseline", *MODELS6]]
+    names = {"baseline": "Baseline", "ridge": "Ridge", "lasso": "Lasso", "pls": "PLS", "rf": "RF", "xgb": "XGBoost",
+             "mlp": "MLP"}
+    x = np.arange(len(d))
+    w = 0.38
+    fig, ax = plt.subplots(figsize=(7.2, 4.4))
+    _style(ax)
+    ax.bar(x - w / 2, d.rank_corr, w, color="#9a9a9a", label="pooled over all stocks")
+    ax.bar(x + w / 2, d.rank_corr_within_asset, w, color=COLORS["pls"], label="within each stock, averaged")
+    for i, (a, b) in enumerate(zip(d.rank_corr, d.rank_corr_within_asset)):
+        ax.text(i - w / 2, a + 0.005, f"{a:.2f}", ha="center", va="bottom", fontsize=8.5, color=INK)
+        ax.text(i + w / 2, b + 0.005, f"{b:.2f}", ha="center", va="bottom", fontsize=8.5, color=INK)
+    ax.set_xticks(x, [names[m] for m in d.index])
+    ax.set_ylim(0.6, 0.95)
+    ax.set_ylabel("Spearman rank correlation", color=INK2, fontsize=10)
+    ax.set_title(f"H = {H} min, validation folds 1-4: rank correlation, pooled vs within stock", color=INK, fontsize=11)
+    ax.legend(frameon=False, fontsize=9, loc="upper center", ncol=2)
+    fig.tight_layout()
+    fig.savefig(FIG / f"rank_corr_pooled_vs_within_H{H}.png", dpi=200)
+    plt.close(fig)
+    return d[["rank_corr", "rank_corr_within_asset"]]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--comparison-dir", default="member_b",
@@ -247,6 +272,7 @@ def main():
         print(f"  H={H}: feature gain {gain[H]:.4f} | validation gap {vg[H][0]:.4f} ({vg[H][1]}-{vg[H][2]}, n {vg[H][3]})"
               f" | July gap {tg[H][0]:.4f} ({tg[H][1]}-{tg[H][2]}, n {tg[H][3]})")
     print(f"  H=15 split: history {h15:.4f} ({h15 / gain[15]:.0%}), calendar {c15:.4f}")
+    print("rank correlation H=15:\n", fig_rank_corr(cdir / "comparison" / "overall.csv").round(3).to_string())
     df = load_errors(15)
     print(f"common validation rows H=15: {len(df):,}, days {df.day.nunique()}")
     for k, (t, neg, n, fdays) in fig_dm(df).items():
