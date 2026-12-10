@@ -24,3 +24,9 @@ member_b/outputs*/
 
 # Member D run outputs (resume files and smoke runs)
 member_d/outputs*/
+
+# July test run: logs and the one-off queue script
+final_test/logs/
+
+# Finder duplicates
+* 2.py
