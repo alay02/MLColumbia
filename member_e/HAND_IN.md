@@ -6,7 +6,7 @@ Reproduce everything below from the repo root (about 4 minutes on a laptop, 3 GB
 
 ```bash
 uv run python -m member_e.pipeline --model both --horizons 5 15 30 --publish
-uv run pytest member_e/test_pipeline.py
+uv run --with pytest pytest member_e/test_pipeline.py
 ```
 
 ## 1. Prediction files
@@ -70,7 +70,7 @@ Smallest k whose inner-holdout RMSE (mean over folds) is within 0.001 of OLS:
 
 `member_e/preds_variants/E_pls_pooled_hist_cal_H{5,15,30}.parquet` (`variant="hist_cal"`): the 45 features plus
 previous-day volatility, half-hour time-of-day dummies, the closing-auction overlap and FOMC flags. **Not part of the
-team comparison unless the team decides so.** It covers about 0.6% fewer rows than main (440,107 / 427,872 / 407,628:
+team comparison unless the team decides so.** It covers 0.5–0.7% fewer rows than main (440,107 / 427,872 / 407,628:
 the history features drop each stock's first trading day), so compare it with main only on its own rows. There it
 lowers RMSE in every fold (PLS, H = 5 / 15 / 30: 0.4382 → 0.4313, 0.2945 → 0.2806, 0.2566 → 0.2363; Diebold-Mariano
 t −10.2 / −9.5 / −8.9); most of the gain is previous-day volatility. Details and caveats: `report/` (variants, ladder,

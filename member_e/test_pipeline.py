@@ -1,4 +1,4 @@
-"""Tests for the PLS / PCR component paths in member_e.pipeline.  Run: uv run pytest member_e/test_pipeline.py
+"""Tests for the PLS / PCR component paths in member_e.pipeline.  Run: uv run --with pytest pytest member_e/test_pipeline.py
 
 Synthetic data is used here only (never in the pipeline): 45 collinear columns (condition number about 240).
 PLS with k = p matches OLS less tightly as the condition number grows (the Krylov basis degrades: about

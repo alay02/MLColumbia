@@ -5,7 +5,7 @@ Pooled over all stocks, the 45 shared features, H = 5 / 15 / 30, folds 1-4. One 
     uv run python -m member_e.pipeline --model both --horizons 5 15 30 --publish
 
 - `pipeline.py`: search on the inner holdout, refit, self-checks, tables, figures, prediction files. Details in its docstring.
-- `test_pipeline.py`: `uv run pytest member_e/test_pipeline.py`.
+- `test_pipeline.py`: `uv run --with pytest pytest member_e/test_pipeline.py`.
 - `preds/`: the hand-in files `E_pls_pooled_main_H{5,15,30}.parquet`. Run outputs (summary.md, tables, PCR files) go to `results/` (git-ignored).
 - `figures/`: `pls_*.png` from the pipeline; `eda_*.png` from `eda.ipynb`.
 
