@@ -207,10 +207,15 @@ def replay_difference(preds: pd.DataFrame, df: pd.DataFrame, model: str, horizon
             "corr": float(np.corrcoef(both["y_pred"], both["y_pred_hand_in"])[0, 1])}
 
 
-def append_csv(path: Path, row: dict) -> None:
+def append_csv(path: Path, row: dict, key: tuple[str, ...]) -> None:
+    """Add one row to a results file. An earlier row with the same key (a rerun) is replaced."""
     table = pd.DataFrame([row])
     if path.exists():
-        table = pd.concat([pd.read_csv(path), table], ignore_index=True)
+        old = pd.read_csv(path)
+        same = np.ones(len(old), dtype=bool)
+        for column in key:
+            same &= (old[column].astype(str) == str(row[column])).to_numpy()
+        table = pd.concat([old[~same], table], ignore_index=True)
     table.to_csv(path, index=False)
 
 
@@ -250,11 +255,12 @@ def main() -> None:
                 save_predictions(preds, preds_dir, member=MEMBER[model])
                 append_csv(results / "hyperparameters_test.csv",
                            {"model": model, "horizon": horizon, "rows": len(preds), "seconds": round(seconds, 1),
-                            "chosen": "; ".join(f"{k}={v}" for k, v in chosen.items())})
+                            "chosen": "; ".join(f"{k}={v}" for k, v in chosen.items())}, key=("model", "horizon"))
                 print(f"{model} H={horizon}: {len(preds):,} July forecasts, {chosen} ({seconds:.0f}s)", flush=True)
             else:
                 diff = replay_difference(preds, df, model, horizon, args.fold)
-                append_csv(results / "replay_check.csv", {**diff, "seconds": round(seconds, 1)})
+                append_csv(results / "replay_check.csv", {**diff, "seconds": round(seconds, 1)},
+                           key=("model", "horizon", "fold"))
                 print(f"{model} H={horizon} fold {args.fold}: refit RMSE {diff['rmse_refit']:.6f}, hand-in "
                       f"{diff['rmse_hand_in']:.6f}, max |diff| {diff['max_abs_diff']:.2e}, rows "
                       f"{diff['rows_matched']:,}/{diff['rows_hand_in']:,} ({seconds:.0f}s)", flush=True)
